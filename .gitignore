@@ -32,6 +32,9 @@ packaging.json
 cleaning.json
 session.json
 factory_pro_db.json
+quality.json
+errors.json
+samples.json
 
 # Generated exports / deploy copies
 *.xlsx
