@@ -17,3 +17,7 @@ for p in ROOT.glob('*.json'):
 idx = (ROOT/'index.html').read_text(encoding='utf-8', errors='ignore')
 assert 'ChocolateFactoryPro.html' in idx
 print('SMOKE_OK', m.group(1), m2.group(1))
+
+# Data integrity check (local files if present)
+import subprocess
+subprocess.check_call([sys.executable, os.path.join(os.path.dirname(__file__), 'validate_data.py')])

@@ -3826,6 +3826,7 @@ async function pickFolder() {
 
 const SERVER_MODE = (location.protocol === 'http:' || location.protocol === 'https:');
 let _apiAvailable = null; // null=unknown, true/false
+let _staticJsonAvailable = null; // null=unknown, true/false (cache static 404 once)
 async function _probeApi() {
   if (_apiAvailable !== null) return _apiAvailable;
   if (!SERVER_MODE) { _apiAvailable = false; return false; }
@@ -3868,8 +3869,11 @@ async function readJSON(name, fallback) {
     // Static hosting (no backend API): use local mirror, then try static JSON file, then seed
     const local = _readLocal(name);
     if (local !== undefined) return local;
+    // Static host without data files: remember after first 404 instead of retrying for every file
+    if (_staticJsonAvailable === false) return _seed();
     try {
       const r = await fetch('./' + encodeURIComponent(name), { cache: 'no-store' });
+      if (r.status === 404 || r.status === 405) { _staticJsonAvailable = false; return _seed(); }
       if (r.ok) {
         const txt = await r.text();
         if (txt && txt !== 'null') {
@@ -3878,7 +3882,7 @@ async function readJSON(name, fallback) {
           return data;
         }
       }
-    } catch (e) {}
+    } catch (e) { _staticJsonAvailable = false; }
     return _seed();
   }
   if (!STATE.dirHandle) {
@@ -12938,7 +12942,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-22a';
+  const APP_BUILD = '2026-12-22b';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -12955,7 +12959,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21f'; b.title = 'النسخة 2026-12-21e — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21g'; b.title = 'النسخة 2026-12-22a — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
