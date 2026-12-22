@@ -1,6 +1,15 @@
-// Ganachti Plus PWA service worker — network first so updates show up immediately
-const CACHE_NAME = 'ganachti-pro-v13';
-const CORE_URLS = ['/manifest.json', '/logo.svg', '/vendor/fonts.css'];
+// Ganachti Plus PWA service worker
+const CACHE_NAME = 'ganachti-pro-v14';
+const CORE_URLS = [
+  './',
+  './index.html',
+  './ChocolateFactoryPro.html',
+  './manifest.json',
+  './logo.svg',
+  './vendor/fonts.css',
+  './vendor/xlsx.full.min.js',
+  './vendor/html2pdf.bundle.min.js'
+];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -20,23 +29,38 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
-  const req = event.request;
-  if (req.method !== 'GET') return;
-  let url;
-  try { url = new URL(req.url); } catch (e) { return; }
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   // Never cache API/data endpoints
-  if (url.pathname.indexOf('/__api/') === 0 || url.pathname === '/__login' || url.pathname === '/__logout') return;
-  // Network first, fallback to cache when offline
-  event.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
+  if (url.pathname.startsWith('/__api/') || url.searchParams.has('name')) return;
+
+  const isStatic = /\.(?:css|js|woff2?|png|svg|jpg|jpeg|webp|ico)$/i.test(url.pathname) || url.pathname.includes('/vendor/');
+  const isHtml = event.request.mode === 'navigate' || /\.html?$/.test(url.pathname) || url.pathname.endsWith('/');
+
+  if (isStatic) {
+    // Cache-first for static/vendor assets (fast on mobile)
+    event.respondWith(
+      caches.match(event.request).then(cached => {
+        const net = fetch(event.request).then(response => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => {});
+          return response;
+        }).catch(() => cached);
+        return cached || net;
       })
-      .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Network-first for HTML/data, fallback to cache
+  event.respondWith(
+    fetch(event.request)
+      .then(response => {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => {});
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

@@ -26,10 +26,14 @@
   });
 </script>
 <!-- 🔌 أوفلاين 100%: الخطوط والمكتبات محلية جوه مجلد vendor (بدون إنترنت) -->
-<link href="vendor/fonts.css" rel="stylesheet">
+  <link rel="preload" href="vendor/fonts.css" as="style">
+  <link rel="preconnect" href="https://www.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://accounts.google.com" crossorigin>
+  <link href="vendor/fonts.css" rel="stylesheet">
 <!-- 📊 مكتبات التصدير: PDF + Excel — محلية مع بديل أونلاين تلقائي لو الملف ناقص -->
-<script src="vendor/html2pdf.bundle.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';document.head.appendChild(s);"></script>
-<script src="vendor/xlsx.full.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
+<!-- PDF + Excel: deferred لتسريع فتح البرنامج (بتتحمّل قبل أول استخدام) -->
+<script defer src="vendor/html2pdf.bundle.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';document.head.appendChild(s);"></script>
+<script defer src="vendor/xlsx.full.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
 <style>
 /* ============== THEME VARIABLES ============== */
 :root[data-theme="dark"] {
@@ -2509,7 +2513,7 @@ header .stat-pill{display:none!important}
       <button class="icon-btn" id="btnBackup" title="نسخة احتياطية">💾</button>
       <button class="icon-btn" id="btnExport" title="تصدير JSON">📤</button>
       <button class="icon-btn" id="btnReload" title="إعادة تحميل">🔄</button>
-      <button class="icon-btn" id="btnVersion" onclick="forceProgramUpdate()" title="النسخة 21e — اضغط لمسح الكاش وتحديث البرنامج" style="font-size:10px;font-weight:900;">v21e</button>
+      <button class="icon-btn" id="btnVersion" onclick="forceProgramUpdate()" title="النسخة 21e — اضغط لمسح الكاش وتحديث البرنامج" style="font-size:10px;font-weight:900;">v21f</button>
       <button class="icon-btn" id="bellBtn" onclick="toggleNotifPanel()" title="الإشعارات والتنبيهات" style="position:relative;">🔔<span id="bellBadge" style="display:none;position:absolute;top:-5px;inset-inline-start:-5px;background:#FE2C55;color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:0 5px;min-width:17px;text-align:center;">0</span></button>
       <button class="btn accent sm" id="btnInstallApp" onclick="installFactoryApp()" title="تثبيت البرنامج كتطبيق على الجهاز / الفون" style="display:none;margin-left:6px;">📲 تثبيت كتطبيق</button>
       <button class="theme-toggle" id="themeToggle" title="تبديل الثيم">🎨 الثيم</button>
@@ -12934,7 +12938,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-21e';
+  const APP_BUILD = '2026-12-22a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -12951,12 +12955,12 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21e'; b.title = 'النسخة 2026-12-21e — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21f'; b.title = 'النسخة 2026-12-21e — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js')
+    navigator.serviceWorker.register('./sw.js')
       .then(() => console.log('SW registered'))
       .catch(() => console.log('SW registration failed'));
   }
