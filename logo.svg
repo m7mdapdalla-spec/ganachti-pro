@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <path id="archTop" d="M 60 200 A 140 140 0 0 1 340 200" fill="none"/>
+  </defs>
+  <!-- GANACHTI على القوس - بـ Georgia المتوفر في كل الأنظمة -->
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="48" font-weight="700" fill="#3D1B0E" letter-spacing="2">
+    <textPath href="#archTop" startOffset="50%" text-anchor="middle">GANACHTI</textPath>
+  </text>
+  <!-- GP بالنمط الكرسيف - باستخدام مزيج من Georgia Italic + Bold Italic -->
+  <text x="200" y="295" font-family="'Brush Script MT', 'Lucida Handwriting', 'Monotype Corsiva', 'Apple Chancery', 'Snell Roundhand', Georgia, serif"
+        font-size="200" font-weight="900" fill="#3D1B0E" text-anchor="middle" font-style="italic">GP</text>
+  <!-- PLUS -->
+  <text x="320" y="195" font-family="Georgia, 'Times New Roman', serif" font-size="26" font-weight="700" fill="#3D1B0E" letter-spacing="2">PLUS</text>
+</svg>

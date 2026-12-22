@@ -1,0 +1,41 @@
+# OS / temp
+Thumbs.db
+.DS_Store
+*.tmp
+*.log
+
+# Local backups / audit snapshots
+backups/
+_audit_backup_*/
+_backup_before_reconcile_*/
+
+# Local runtime logs
+logs/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Browser automation temp
+.opencode/
+
+# Factory data (حقيقي) - شيل دول من ignore لو عايز ترفعهم على GitHub private
+orders.json
+recipes.json
+inventory.json
+sales.json
+daily.json
+finished.json
+wip.json
+payroll.json
+packaging.json
+cleaning.json
+session.json
+factory_pro_db.json
+
+# Generated exports / deploy copies
+*.xlsx
+*.pdf
+exports/
+reports/
+_cloud_deploy/

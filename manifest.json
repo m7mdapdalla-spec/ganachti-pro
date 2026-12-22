@@ -1,0 +1,20 @@
+{
+  "id": "/ChocolateFactoryPro.html",
+  "name": "Ganachti Plus — Chocolate Factory Pro",
+  "short_name": "Ganachti Pro",
+  "description": "إدارة مصنع الشوكولاتة — جاناشتي بلس",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/ChocolateFactoryPro.html?mode=standalone",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#141414",
+  "theme_color": "#D4C5A9",
+  "icons": [
+    {"src": "vendor/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "vendor/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "vendor/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}
