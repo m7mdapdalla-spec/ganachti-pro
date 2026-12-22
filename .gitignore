@@ -39,3 +39,7 @@ factory_pro_db.json
 exports/
 reports/
 _cloud_deploy/
+
+# Local tools / binaries
+tools/cloudflared.exe
+tools/tessdata/
