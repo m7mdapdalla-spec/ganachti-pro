@@ -1,0 +1,32 @@
+﻿name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Sanity checks
+        run: |
+          python - <<'PY'
+          import json, re, pathlib, sys
+          root = pathlib.Path('.')
+          html = (root/'ChocolateFactoryPro.html').read_text(encoding='utf-8')
+          sw = (root/'sw.js').read_text(encoding='utf-8')
+          m = re.search(r"const APP_BUILD = '([^']+)'", html)
+          assert m, 'APP_BUILD not found'
+          build = m.group(1)
+          assert f"v{build.split('-')[-1]}" in html or build in html
+          m2 = re.search(r"const CACHE_NAME = '([^']+)'", sw)
+          assert m2, 'CACHE_NAME not found'
+          # basic JSON validation for tracked json files
+          for p in root.glob('*.json'):
+              json.load(open(p, encoding='utf-8'))
+          print('ok', build, m2.group(1))
+          PY
