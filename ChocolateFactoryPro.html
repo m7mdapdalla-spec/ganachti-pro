@@ -10667,11 +10667,13 @@ function orderPrintMeta(o, r, qty, baseMode, totKg, showStaff) {
   return `<table class="meta"><tbody>${rows.map(c => `<tr><td class="lbl">${c[0]}</td><td>${c[1]}</td><td class="lbl">${c[2]}</td><td>${c[3]}</td></tr>`).join('')}</tbody></table>`;
 }
 function orderPrintTable(ings, qty, baseMode, unit, withCheck) {
+  const fp = p => fmt(p, p > 0 && p < 0.01 ? 6 : 3);
+  const fq = kg => (kg > 0 && kg < 0.01) ? (fmt(kg * 1000, 3) + ' جم') : (fmt(kg, 3) + ' ' + esc(unit));
   const rows = ings.map((i, n) => {
     const nm = (i.n || i.name || '').trim();
     const pct = Number(i.pct ?? i.percentage) || 0;
-    const pctLabel = baseMode && pct === 100 ? 'أساس (100%)' : (baseMode ? (fmt(pct, 3) + '% من الأساس') : (fmt(pct, 3) + '%'));
-    return `<tr><td class="c" style="width:32px;">${n + 1}</td><td>${esc(nm)}</td><td class="c" style="width:125px;">${pctLabel}</td><td class="c" style="width:115px;">${fmt(pct / 100 * qty, 3)} ${esc(unit)}</td>${withCheck ? '<td class="chk">⬜</td>' : ''}</tr>`;
+    const pctLabel = baseMode && pct === 100 ? 'أساس (100%)' : (baseMode ? (fp(pct) + '% من الأساس') : (fp(pct) + '%'));
+    return `<tr><td class="c" style="width:32px;">${n + 1}</td><td>${esc(nm)}</td><td class="c" style="width:125px;">${pctLabel}</td><td class="c" style="width:115px;">${fq(pct / 100 * qty)}</td>${withCheck ? '<td class="chk">⬜</td>' : ''}</tr>`;
   }).join('');
   const totPct = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0), 0);
   const totKg = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
@@ -12990,7 +12992,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-22c';
+  const APP_BUILD = '2026-12-23a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -13007,7 +13009,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21h'; b.title = 'النسخة 2026-12-22c — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21i'; b.title = 'النسخة 2026-12-23a — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
