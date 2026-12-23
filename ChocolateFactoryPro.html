@@ -6890,7 +6890,28 @@ function buildIssueVoucherHTML(o, r, logoHTML) {
 }
 
 // طباعة إذن الصرف لوحده
-window.printVoucherOnly = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'voucher');
+window.printVoucherOnly = function () {
+  const ov = document.getElementById('printOverlay');
+  const sheet = ov && ov.querySelector('.voucher-sheet');
+  if (!sheet) { window.print(); return; }
+  const doFit = () => {
+    ov.classList.add('pfit');
+    ov.classList.add('voucher-only');
+    sheet.style.width = '200mm';
+    sheet.style.margin = '0 auto';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pagePx = (297 - 10) / 25.4 * 96;
+      const h = sheet.scrollHeight;
+      let z = h > 0 ? pagePx / h : 1;
+      if (z < 1) z = z * 0.985;
+      if (z > 1) z = 1;
+      if (z < 0.35) z = 0.35;
+      sheet.style.zoom = Math.floor(z * 1000) / 1000;
+      setTimeout(() => { window.print(); }, 120);
+    }));
+  };
+  if (typeof waitForFonts === 'function') waitForFonts().then(() => setTimeout(doFit, 60));
+  else setTimeout(doFit, 150);
 };
 window.addEventListener('afterprint', () => {
   const ov = document.getElementById('printOverlay');
@@ -8245,13 +8266,15 @@ window.printOrder = (id) => {
     else if (isEmul) { stage = /PGPR/i.test(nm) ? '② مستحلب (PGPR)' : '② مستحلب (ليثيسين)'; stageColor = '#7C3AED'; }
     else if (/ملح/.test(nm)) { stage = '③ ملح'; stageColor = '#374151'; }
     else { stage = '③ ' + classifyIngName(nm); stageColor = '#374151'; }
+    const pctTxt = ing._add && !/%/.test(ing._addRef) ? esc(ing._addRef) : fmt(pct, pct > 0 && pct < 0.01 ? 6 : 3) + '%';
+    const amtTxt = (amt > 0 && amt < 0.01) ? (fmt(amt * 1000, 3) + ' جم') : (fmt(amt, 3) + ' ' + esc(o.unit || 'كجم'));
     return `
       <tr>
         <td class="ps-idx">${idx + 1}</td>
         <td><span class="ps-stage" style="color:${stageColor};font-weight:700;font-size:10px;">${stage}</span></td>
         <td class="ps-nm">${esc(ing.name)}${ing._add ? ' <span style="font-size:9px;font-weight:700;background:#FFF3D6;color:#7a4800;border:1px solid #F59E0B;border-radius:5px;padding:0 5px;">ملحق</span>' : ''}</td>
-        <td class="ps-pct">${ing._add && !/%/.test(ing._addRef) ? esc(ing._addRef) : fmt(pct, 3) + '%'}</td>
-        <td class="ps-amt"><strong>${fmt(amt, 3)}</strong> ${esc(o.unit || 'كجم')}</td>
+        <td class="ps-pct">${pctTxt}</td>
+        <td class="ps-amt"><strong>${amtTxt}</strong></td>
         <td class="ps-chk">⬜</td>
       </tr>
     `;
@@ -8717,9 +8740,14 @@ window.printOrder = (id) => {
     <div class="ps-toolbar">
       <h3>🖨️ ورقة الإنتاج الرسمية — أمر #${o.number}</h3>
       <button class="save" onclick="savePrintEdits('${id}')">💾 حفظ التعديلات في التركيبة</button>
-      <button onclick="cleanPrintOrder('${id}')" style="background:#0F766E;" title="ورقة 1: إذن الصرف | ورقة 2: كل المعلومات">🖨️ طباعة الورقتين (إذن + كل المعلومات)</button>
-      <button onclick="cleanPrintVoucher('${id}')" style="background:#5B3A29;">🧾 طباعة إذن الصرف فقط</button>
-      <button onclick="cleanPrintFull('${id}')" style="background:#6B4423;">🖨️ طباعة كل المعلومات في ورقة</button>
+      <button onclick="setPrintDesign('a')" title="تصميم كلاسيكي رسمي">🏛️ كلاسيكي</button>
+      <button onclick="setPrintDesign('b')" style="background:#161823;" title="تصميم حديث (تيك توك)">🎵 حديث</button>
+      <button onclick="setPrintDesign('c')" style="background:#0E7C86;" title="تصميم تشغيلي للعامل">🛠️ تشغيلي</button>
+      <button onclick="setPrintDesign('d')" style="background:#0F4C5C;" title="تصميم مرجعي شامل (جداول منظمة)">📊 مرجعي</button>
+      <button onclick="setPrintDesign('e')" style="background:#7F1D2D;" title="تصميم تشغيل سريع (تذكرة مضغوطة)">🎫 تشغيل سريع</button>
+      <button onclick="printOrderBoth()">🖨️ طباعة الكل (عامل + مهندس + إذن صرف)</button>
+      <button onclick="printVoucherOnly()" style="background:#5B3A29;">🧾 إذن صرف الخامات فقط</button>
+      <button onclick="printOrderOnePage()" style="background:#6B4423;">🖨️ نسخة المهندس فقط</button>
       <button onclick="exportOrderPDF('${id}')" style="background:#7C3AED;">📄 تصدير PDF</button>
       <button onclick="exportVoucherEngineerPDF('${id}')" style="background:#0F766E;">📄 PDF (إذن صرف + مهندس)</button>
       <button onclick="exportOrderExcel('${id}')" style="background:#047857;">📊 تصدير Excel</button>
@@ -8954,12 +8982,81 @@ window.printOrder = (id) => {
 // ===== طباعة أمر الإنتاج في صفحة واحدة (Auto-Fit) =====
 // نضيف كلاس .pfit (مقاسات الطباعة) لقياس الارتفاع الحقيقي عند عرض A4، ثم نحسب
 // نسبة zoom تجعل كل المعلومات تتجمّع في صفحة A4 واحدة.
-window.printOrderOnePage = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'eng');
+window.printOrderOnePage = function () {
+  const ov = document.getElementById('printOverlay');
+  if (!ov) { window.print(); return; }
+  const sheet = ov.querySelector('.eng-sheet') || ov.querySelector('.sheet');
+  if (!sheet) { window.print(); return; }
+
+  const doFit = () => {
+    ov.classList.add('pfit');
+    ov.classList.add('onepage');   // يفعّل وضع الصفحة الواحدة في CSS الطباعة
+    ov.classList.add('eng-only');  // يخفي نسخة العامل أثناء طباعة المهندس فقط
+    sheet.style.width = '200mm';   // عرض A4 الصالح للطباعة (210 - هامش 5مم لكل جانب)
+    sheet.style.margin = '0 auto';
+    sheet.style.setProperty('--fit', '1');
+    // ننتظر إعادة الرسم لقياس الارتفاع الطبيعي بدقة (قبل التصغير)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع A4 الصالح ≈ 1084px
+      const h = sheet.scrollHeight;
+      let z = h > 0 ? pagePx / h : 1;
+      if (z < 1) z = z * 0.985;   // هامش أمان بسيط لتفادي تسرّب سطر لصفحة ثانية
+      if (z > 1) z = 1;           // لا نكبّر المحتوى الصغير
+      // أمر الإنتاج في صفحة واحدة دايمًا: نصغّر لحد 55% والأصغر من كده يكمّل بحجمه الطبيعي
+      if (z < 0.55) z = 0.55;
+      z = Math.floor(z * 1000) / 1000;
+      // التصغير الفعلي عبر zoom (بيشتغل في طباعة Edge/Chrome) + متغير CSS كاحتياط
+      sheet.style.setProperty('--fit', z);
+      sheet.style.zoom = z;
+      setTimeout(() => { window.print(); }, 120);
+    }));
+  };
+
+  if (typeof waitForFonts === 'function') {
+    waitForFonts().then(() => setTimeout(doFit, 60));
+  } else {
+    setTimeout(doFit, 150);
+  }
 };
 
 // تنظيف وضع المقاس المضغوط بعد انتهاء الطباعة (يرجّع العرض الطبيعي على الشاشة)
 // ===== طباعة النسختين (عامل + مهندس) — كل نسخة في صفحة A4 مستقلة =====
-window.printOrderBoth = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'both');
+window.printOrderBoth = function () {
+  const ov = document.getElementById('printOverlay');
+  if (!ov) { window.print(); return; }
+  const sheets = ov.querySelectorAll('.sheet');
+  if (!sheets.length) { window.print(); return; }
+  const doFit = () => {
+    ov.classList.add('pfit');      // مقاسات مضغوطة للقياس
+    ov.classList.remove('onepage');
+    sheets.forEach(sheet => {
+      sheet.style.width = '200mm';
+      sheet.style.margin = '0 auto';
+      sheet.style.zoom = '';
+      sheet.style.removeProperty('--fit');
+    });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع صفحة A4 الصالح ≈ 1084px
+      sheets.forEach(sheet => {
+        const h = sheet.scrollHeight;
+        let z = h > 0 ? pagePx / h : 1;
+        if (z < 1) z = z * 0.985;
+        if (z > 1) z = 1;
+        if (z < 0.35) z = 0.35;
+        // نسخة المهندس بخط كبير زي العامل: ممنوع تتصغّر أوي — لو مش هتيجي في صفحة، تكمّل في صفحة تانية بنفس الحجم
+        if (sheet.classList.contains('eng-sheet') && z < 0.88) z = 1;
+        z = Math.floor(z * 1000) / 1000;
+        sheet.style.setProperty('--fit', z);
+        sheet.style.zoom = z;
+      });
+      setTimeout(() => { window.print(); }, 150);
+    }));
+  };
+  if (typeof waitForFonts === 'function') {
+    waitForFonts().then(() => setTimeout(doFit, 60));
+  } else {
+    setTimeout(doFit, 150);
+  }
 };
 
 window.addEventListener('afterprint', () => {
@@ -10532,6 +10629,8 @@ async function buildOrderPDFHTML(id, mode) {
     #printOverlay .ps-toolbar,#printOverlay .add-row,#printOverlay .del{display:none!important;}
     #printOverlay .sheet{box-shadow:none!important;}
     #printOverlay .pdf-page-break{display:block!important;height:0!important;break-after:page!important;page-break-after:always!important;}
+    #printOverlay.voucher-only .worker-sheet,#printOverlay.voucher-only .eng-sheet,#printOverlay.voucher-only .pdf-page-break{display:none!important;}
+    #printOverlay.eng-only .worker-sheet,#printOverlay.eng-only .voucher-sheet,#printOverlay.eng-only .pdf-page-break{display:none!important;}
     #printOverlay .sheet{width:200mm!important;max-width:200mm!important;margin:0 auto!important;}
     @page{size:A4 portrait;margin:0}
     #printOverlay td.vv{unicode-bidi:isolate!important;}
@@ -10548,7 +10647,8 @@ async function buildOrderPDFHTML(id, mode) {
       #printOverlay .sheet, #printOverlay .sheet.eng-sheet { padding: 6mm 5mm !important; max-width: 100% !important; }
     }
   </style></head><body>`;
-  const wrapOpen = `<div id="printOverlay" class="${designCls} pfit onepage${both ? "" : " eng-only"}" style="position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff;">`;
+  const fitCls = mode === 'voucher' ? ' voucher-only' : (both ? '' : ' eng-only');
+  const wrapOpen = `<div id="printOverlay" class="${designCls} pfit${fitCls}" style="position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff;">`;
   const wrapClose = '</div></body></html>';
   const engOverride = `<style>
     #printOverlay .eng-sheet { font-size:11px !important; line-height:1.32 !important; }
@@ -10613,13 +10713,17 @@ async function buildOrderPDFHTML(id, mode) {
       const eng = iov.querySelector('.eng-sheet');
       const voucher = iov.querySelector('.voucher-sheet');
       let sheets;
-      if (both && eng && voucher) {
+      if (mode === 'voucher' && voucher) {
+        if (eng) eng.remove();
+        sheets = [voucher];
+      } else if (both && eng && voucher) {
         voucher.parentNode.insertBefore(voucher, eng);
         const br = idoc.createElement('div');
         br.className = 'pdf-page-break';
         eng.parentNode.insertBefore(br, eng);
         sheets = [voucher, eng];
       } else {
+        if (voucher) voucher.remove();
         sheets = [eng || iov.querySelector('.sheet')];
       }
       sheets = sheets.filter(Boolean);
@@ -10651,134 +10755,10 @@ async function buildOrderPDFHTML(id, mode) {
   }
   return head + serialized + engOverride + '</body></html>';
 }
-// ===== واجهة طباعة أوامر الإنتاج النظيفة (ورقتان A4 بالضبط) =====
-// الورقة 1: إذن صرف الخامات فقط | الورقة 2: كل معلومات الأمر في ورقة واحدة
-function orderPrintMeta(o, r, qty, baseMode, totKg, showStaff) {
-  const rows = [
-    ['التركيبة', `${esc(r.name)} (${esc(r.code || o.code || '—')})`, 'الكمية', `${fmt(qty, 3)} ${esc(o.unit || 'كجم')}${baseMode ? ` <span style="color:#7a5028;">(أساس)</span>` : ''}`],
-    ['LOT / BATCH', `${esc(o.lot || '—')} / ${esc(o.batch || '—')}`, 'EXP', esc(o.exp || '—')],
-    ['تاريخ الأمر', esc(o.date || '—'), baseMode ? 'الإجمالي بعد الإضافات' : 'الحالة', baseMode ? `${fmt(totKg, 3)} ${esc(o.unit || 'كجم')}` : esc(o.status || '—')],
-  ];
-  if (showStaff) {
-    const staff = [o.operator, o.prod_weigher, o.prod_maker, o.qa_operator].filter(Boolean).join(' · ');
-    const timing = [o.start_time, o.end_time].filter(Boolean).join(' — ') + (o.duration ? ` (${o.duration})` : '');
-    if (staff || timing || o.molding_date || o.conching_date) {
-      rows.push(['التشغيل / الجودة', staff || '—', 'التوقيت', timing || [o.molding_date && ('صب: ' + o.molding_date), o.conching_date && ('كونش: ' + o.conching_date)].filter(Boolean).join(' · ') || '—']);
-    }
-  }
-  return `<table class="meta"><tbody>${rows.map(c => `<tr><td class="lbl">${c[0]}</td><td>${c[1]}</td><td class="lbl">${c[2]}</td><td>${c[3]}</td></tr>`).join('')}</tbody></table>`;
-}
-function orderPrintTable(ings, qty, baseMode, unit, withCheck) {
-  const fp = p => fmt(p, p > 0 && p < 0.01 ? 6 : 3);
-  const fq = kg => (kg > 0 && kg < 0.01) ? (fmt(kg * 1000, 3) + ' جم') : (fmt(kg, 3) + ' ' + esc(unit));
-  const rows = ings.map((i, n) => {
-    const nm = (i.n || i.name || '').trim();
-    const pct = Number(i.pct ?? i.percentage) || 0;
-    const pctLabel = baseMode && pct === 100 ? 'أساس (100%)' : (baseMode ? (fp(pct) + '% من الأساس') : (fp(pct) + '%'));
-    return `<tr><td class="c" style="width:32px;">${n + 1}</td><td>${esc(nm)}</td><td class="c" style="width:125px;">${pctLabel}</td><td class="c" style="width:115px;">${fq(pct / 100 * qty)}</td>${withCheck ? '<td class="chk">⬜</td>' : ''}</tr>`;
-  }).join('');
-  const totPct = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0), 0);
-  const totKg = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
-  const tfoot = `<tr class="tot"><td colspan="2">الإجمالي${baseMode ? ' (أساس + إضافات)' : ''}</td><td class="c">${baseMode ? ('100% + ' + fmt(totPct - 100, 3) + '%') : (fmt(totPct, 2) + '%')}</td><td class="c">${fmt(totKg, 3)} ${esc(unit)}</td>${withCheck ? '<td class="c">—</td>' : ''}</tr>`;
-  return `<table class="data"><thead><tr><th class="c">#</th><th>الخامة</th><th class="c">النسبة</th><th class="c">الكمية المطلوبة</th>${withCheck ? '<th class="c">✓</th>' : ''}</tr></thead><tbody>${rows}${tfoot}</tbody></table>`;
-}
-function orderPrintHeader(o, title, tag) {
-  return `<div class="brand">
-      <div><div class="b-title">🍫 جاناشتي بلس</div><div class="b-sub">Chocolate Factory Pro — أمر إنتاج رسمي</div></div>
-      <div class="b-num"><div class="b-sub">${esc(tag)}</div><strong>أمر #${esc(o.number || '—')}</strong> &nbsp; <span class="b-sub">${esc(o.date || '')}</span></div>
-    </div><div class="doc-title"><span>${esc(title)}</span><span style="font-weight:600;font-size:10.5px;">${esc(o.recipe_name || '')}</span></div>`;
-}
-const ORDER_PRINT_CSS = `@page{size:A4 portrait;margin:7mm}
-  *{margin:0;padding:0;box-sizing:border-box}
-  html,body{background:#fff;color:#1c1206;direction:rtl;font-family:'Cairo','Noto Sans Arabic',Tahoma,Arial,sans-serif!important;font-size:11px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{padding:0}.print-sheet{width:196mm;margin:0 auto 0;break-inside:avoid;page-break-inside:avoid}
-  .brand{display:flex;justify-content:space-between;align-items:center;background:#2C1200;color:#fff;border-radius:7px 7px 0 0;padding:9px 14px}
-  .b-title{font-size:17px;font-weight:900;color:#fff}.b-sub{font-size:10px;color:#F4D9A6}
-  .b-num{text-align:left}.b-num strong{font-size:15px;color:#FBBF24}
-  .doc-title{background:#FBF4E8;border:1px solid #E1D0B4;border-top:0;padding:6px 14px;font-size:13px;font-weight:900;color:#2C1200;display:flex;justify-content:space-between;align-items:center}
-  .meta{width:100%;border-collapse:collapse;margin:9px 0}
-  .meta td{border:1px solid #D9C9AE;padding:5px 8px;font-size:10.8px;vertical-align:top}
-  .meta td.lbl{background:#FBF4E8;font-weight:800;color:#5B3A29;width:88px;white-space:nowrap}
-  table.data{width:100%;border-collapse:collapse;border:1.4px solid #2C1200;margin-top:4px}
-  table.data th{background:#2C1200;color:#fff;font-size:10.5px;padding:6px 7px;text-align:right;border:1px solid #2C1200}
-  table.data td{border:1px solid #D9C9AE;padding:5px 7px;font-size:10.8px;vertical-align:middle}
-  table.data tbody tr:nth-child(even){background:#FAF6F0}
-  table.data tr.tot td{background:#F7E7C6;font-weight:900}
-  .c{text-align:center}.chk{width:28px;text-align:center;font-size:13px}
-  .sec{margin:11px 0 4px;padding:4px 10px;background:#FBF4E8;border-right:4px solid #FE2C55;border-radius:4px;font-size:11.5px;font-weight:900;color:#2C1200;break-after:avoid;page-break-after:avoid}
-  .box{border:1px solid #D9C9AE;border-radius:5px;padding:6px 10px;margin:4px 0;background:#fff;font-size:10.5px;line-height:1.6;white-space:pre-wrap}
-  .warn{background:#FFFBEB;border-color:#F59E0B}
-  ol.steps{margin:3px 0 3px 18px;padding-right:16px;font-size:10.8px;line-height:1.65}
-  ol.steps li{margin-bottom:2px}
-  .sigs{display:flex;justify-content:space-between;gap:10px;margin-top:18px;border-top:1px dashed #C4B195;padding-top:9px;font-size:10.5px}
-  .sigs div{flex:1}.sigs span{display:block;margin-top:16px;border-bottom:1px solid #8C7359;width:90%}
-  .foot{margin-top:9px;text-align:center;font-size:9px;color:#7a5028;border-top:1px solid #E1D0B4;padding-top:4px}
-  .page-break,.html2pdf__page-break{display:block;height:0;break-before:page;break-after:auto;page-break-before:always;page-break-after:auto;break-inside:avoid;page-break-inside:avoid}`;
-const ORDER_PRINT_FIT = `<script>(function(){function fit(){var maxH=(297-14)/25.4*96;document.querySelectorAll('.print-sheet').forEach(function(sh){sh.style.transform='';sh.style.marginBottom='';var h=sh.scrollHeight;if(h>maxH){var z=Math.max(0.6,maxH/h);sh.style.transform='scale('+z+')';sh.style.transformOrigin='top right';sh.style.marginBottom=(-(h-h*z))+'px';}});}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(fit,60)});}else{setTimeout(fit,120);}})();<\/script>`;
-
+// واجهة الطباعة / PDF تستخدم التصميم التشغيلي الغني الأصلي (إذن الصرف + نسخة المهندس بكل معلومات التشغيل)
 async function buildCleanOrderPDFHTML(id, mode) {
-  mode = mode || 'both'; // 'both' | 'voucher' | 'eng'
-  const o = STATE.orders.orders.find(x => x.id === id);
-  if (!o) return null;
-  const r = orderRecipe(o);
-  if (!r) return null;
-  const qty = Number(o.quantity) || 0;
-  const baseMode = isBaseQtyMode(r);
-  const unit = o.unit || 'كجم';
-  const ings = (r.ingredients || r.ings || []);
-  const totKg = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
-  const list = txt => (txt || []).map(x => typeof x === 'string' ? x : (x && (x.title || x.name || x.text || x.step || ''))).filter(Boolean);
-  const steps = list(r.productionSteps);
-  const qcs = list(r.qualityChecks);
-  const pkgs = list(r.packagingSteps);
-  const stamp = new Date().toLocaleString('en-GB');
-  const konsh = o.konshActual ? `<div class="box warn"><b>⚗️ الموضوع فعليًا في الكونش:</b> ${esc(o.konshActual)}</div>` : '';
-
-  // الورقة 1: إذن صرف الخامات فقط
-  const voucher = `<section class="print-sheet">
-    ${orderPrintHeader(o, '📄 إذن صرف الخامات', 'إذن صرف مخزن')}
-    ${orderPrintMeta(o, r, qty, baseMode, totKg, false)}
-    ${orderPrintTable(ings, qty, baseMode, unit, true)}
-    ${konsh}
-    <div class="sigs"><div>أمين الصرف<span></span></div><div>المستلم<span></span></div><div>المراجعة<span></span></div><div>التاريخ<span></span></div></div>
-    <div class="foot">Ganachti Plus ERP — إذن صرف الخامات لأمر إنتاج #${esc(o.number)} • طُبع: ${esc(stamp)}</div>
-  </section>`;
-
-  // الورقة 2: كل معلومات الأمر في ورقة واحدة (بيانات + مكونات + خطوات + جودة + ملاحظات)
-  const full = `<section class="print-sheet">
-    ${orderPrintHeader(o, '🛠️ أمر إنتاج — نسخة المهندس والإنتاج', 'كل المعلومات في ورقة واحدة')}
-    ${orderPrintMeta(o, r, qty, baseMode, totKg, true)}
-    <div class="sec">مكونات التركيبة</div>
-    ${orderPrintTable(ings, qty, baseMode, unit, false)}
-    ${steps.length ? `<div class="sec">خطوات الإنتاج</div><ol class="steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
-    ${qcs.length ? `<div class="sec">فحوصات الجودة</div><ol class="steps">${qcs.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
-    ${pkgs.length ? `<div class="sec">خطوات التغليف</div><ol class="steps">${pkgs.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
-    ${konsh}
-    ${o.notes ? `<div class="sec">ملاحظات الأمر</div><div class="box">${esc(o.notes)}</div>` : ''}
-    ${r.notes ? `<div class="sec">ملاحظات التركيبة</div><div class="box">${esc(r.notes)}</div>` : ''}
-    <div class="sigs"><div>المشغّل<span></span></div><div>المهندس<span></span></div><div>مراقب الجودة<span></span></div><div>التاريخ<span></span></div></div>
-    <div class="foot">Ganachti Plus ERP — أمر إنتاج #${esc(o.number)} • ${esc(r.code || '')} • طُبع: ${esc(stamp)}</div>
-  </section>`;
-
-  const body = (mode === 'voucher' ? voucher : (mode === 'eng' ? full : voucher + full.replace('<section class="print-sheet">', '<section class="print-sheet" style="break-before:page;page-break-before:always;">', 1)));
-  return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number || '')}</title><style>${ORDER_PRINT_CSS}</style></head><body>${body}${ORDER_PRINT_FIT}</body></html>`;
+  return buildOrderPDFHTML(id, mode || 'both');
 }
-function openCleanPrintWindow(id, mode) {
-  const w = window.open('', '_blank');
-  if (!w) { toast('اسمح بالنوافذ المنبثقة عشان الطباعة', 'warning'); return; }
-  try { w.document.open(); w.document.write('<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>جاري تجهيز الطباعة...</title></head><body style="font-family:Tahoma;direction:rtl;padding:30px;color:#5B3A29;">⏳ جاري تجهيز أمر الإنتاج للطباعة...</body></html>'); w.document.close(); } catch (e) {}
-  buildCleanOrderPDFHTML(id, mode).then(html => {
-    if (!html) { try { w.close(); } catch (e) {} toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
-    w.document.open(); w.document.write(html); w.document.close();
-    let fired = false; const fire = () => { if (fired) return; fired = true; try { w.focus(); w.print(); } catch (e) {} };
-    try { w.onload = () => setTimeout(fire, 350); } catch (e) { setTimeout(fire, 550); }
-    setTimeout(fire, 900);
-  }).catch(e => { try { w.close(); } catch (x) {} toast('تعذر تجهيز الطباعة', 'danger'); console.error(e); });
-}
-window.cleanPrintOrder = function (id) { openCleanPrintWindow(id, 'both'); };
-window.cleanPrintVoucher = function (id) { openCleanPrintWindow(id, 'voucher'); };
-window.cleanPrintFull = function (id) { openCleanPrintWindow(id, 'eng'); };
-
 window.exportOrderPDF = async function(id) {
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) { toast('الأمر مش موجود', 'danger'); return; }
@@ -12994,7 +12974,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-23b';
+  const APP_BUILD = '2026-12-23d';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -13011,7 +12991,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21j'; b.title = 'النسخة 2026-12-23b — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21l'; b.title = 'النسخة 2026-12-23d — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
