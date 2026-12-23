@@ -37,8 +37,9 @@ if recipes:
         if not L: warns.append(f"{r.get('code')} {r.get('name')}: no ingredients")
         tot=sum(float(i.get('percentage') or 0) for i in L)
         if r.get('qtyMode')=='base':
-            base = sum(float(i.get('percentage') or 0) for i in L if i.get('cat') not in ('كاكاو','إضافة'))
-            if base and abs(base-100) > 1.0: warns.append(f"{r.get('code')}: base {base:.3f}% != 100")
+            # في وضع الأساس: أول مكوّن هو الأساس = 100%، والباقي يُضاف فوقه
+            base = float(L[0].get('percentage') or 0)
+            if abs(base-100) > 0.01: warns.append(f"{r.get('code')}: base ingredient {base:.3f}% != 100")
         # other recipes are as-entered; totals are informational only (not errors)
         for i in L:
             if not str(i.get('name','')).strip(): errors.append(f"{r.get('code')}: empty ingredient name")
