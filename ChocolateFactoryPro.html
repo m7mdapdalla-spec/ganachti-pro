@@ -10764,7 +10764,7 @@ async function buildOrderPDFHTML(id, mode) {
       iov.querySelectorAll('.ps-toolbar, .page-break, .add-row, .del').forEach(el => el.remove());
       const eng = iov.querySelector('.eng-sheet');
       const voucher = iov.querySelector('.voucher-sheet');
-      const worker = iov.querySelector('.worker-sheet');
+      const worker = iov.querySelector('.worker-sheet') || iov.querySelector('.sheet.wk') || Array.from(iov.querySelectorAll('.sheet')).find(sh => (sh.className||'').includes('worker'));
       let sheets;
       if (mode === 'voucher' && voucher) { [worker, eng].forEach(x => x && x.remove()); sheets = [voucher]; }
       else if (mode === 'worker' && worker) { [eng, voucher].forEach(x => x && x.remove()); sheets = [worker]; }
