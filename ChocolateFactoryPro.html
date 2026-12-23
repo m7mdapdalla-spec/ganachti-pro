@@ -3709,7 +3709,7 @@ function additiveApplies(a, r) {
   if (rule === 'drink_only')    return isDrink;
   if (rule === 'non_drink')     return !isDrink;
   // السكرالوز مقرون دايماً بالأريثيرتول (بأي هجاء) — وكمان في السبريد الدارك/الحساسية اللي الستيفيا فيه بتتبدل بأريثيرتول
-  if (rule === 'if_erythritol') return recipeHasErythritol(r) || (isSpreadRecipe(r) && hasStevia(r) && isDarkOrAllergy(r));
+  if (rule === 'if_erythritol') return !r.skipAutoSucralose && (recipeHasErythritol(r) || (isSpreadRecipe(r) && hasStevia(r) && isDarkOrAllergy(r)));
 
   // 3) appliesTo القديم - حسب النوع المكتشف
   const types = (a.appliesTo || 'الكل').split(',').map(s => s.trim());
@@ -4022,14 +4022,79 @@ function migrateBaseQtyRecipes(){
         if(!String(r57.notes||'').includes(extra)) r57.notes=((r57.notes? r57.notes+'\n':'' )+extra);
       }
     }
+    // R058 حلاوة طحينية اسبريد بالبندق: الأساس = الحلاوة السادة (100%) + 10% بندق (7.5% مجروش + 2.5% نخالة)
+    const r58=recs.find(x=>x && (x.id==='rec_0058' || x.code==='R058'));
+    if(r58){
+      const ings58=r58.ingredients||[];
+      const already58 = r58.qtyMode==='base'
+        && ings58.length===3
+        && ings58.some(i=>String(i.name||'').includes('مجروش') && Number(i.percentage)===7.5)
+        && ings58.some(i=>String(i.name||'').includes('نخالة') && Number(i.percentage)===2.5);
+      if(!already58){
+        r58.qtyMode='base';
+        r58.ingredients=[
+          {name:'حلاوة طحينية اسبريد سادة', percentage:100},
+          {name:'مجروش بندق', percentage:7.5, cat:'مكسرات'},
+          {name:'نخالة بندق', percentage:2.5, cat:'مكسرات'}
+        ];
+        r58.notes='مشتق حلاوة بالبندق (منتج نهائي): كمية الأمر = كمية الحلاوة السادة (100%). يضاف عليها 10% بندق من وزن الحلاوة السادة (7.5% مجروش بندق + 2.5% نخالة بندق). مثال: 40 كجم حلاوة + 3 كجم مجروش بندق + 1 كجم نخالة بندق = 44 كجم إجمالي.';
+        r58.updated_at=new Date().toISOString();
+      }
+    }
     const orders=(STATE.orders&&STATE.orders.orders)||[];
     orders.forEach(o=>{
+      if(o && o.number===56 && !String(o.konshActual||'').includes('نقص')){
+        o.konshActual = (String(o.konshActual||'').trim() + ' (السبب: نقص الإريثريتول في المخزن — حوالي 4 كجم فقط — فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)').trim();
+      }
+      if(o && o.number===57 && !String(o.konshActual||'').includes('نقص')){
+        o.konshActual = (String(o.konshActual||'').trim() + ' (السبب: نقص الإريثريتول في المخزن، فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)').trim();
+      }
+      if(o && (o.recipe_id==='rec_0058' || o.code==='R058') && o.number===73 && !o._r058NoteAdded){
+        o.quantityNote='كمية الأساس = 40 كجم حلاوة سادة + 4 كجم بندق (3 كجم مجروش + 1 كجم نخالة) = 44 كجم إجمالي';
+        o._r058NoteAdded=true;
+      }
       if(o && o.recipe_id==='rec_0061' && !o._baseQtyMigrated){
         const q=Number(o.quantity)||0;
         if(o.number===68 && Math.abs(q-23)<0.5){ o.quantity=+(q/1.13).toFixed(3); o._baseQtyMigrated=true; o.quantityNote='كمية الأساس (الحلاوة السادة) — الكاكاو 6%+7% يضاف عليها'; }
         else if(Math.abs(q-28.25)<0.5){ o.quantity=25; o._baseQtyMigrated=true; o.quantityNote='كمية الأساس (الحلاوة السادة) — الكاكاو 6%+7% يضاف عليها'; }
       }
     });
+    /*DEC2026_SYNC_V2*/
+    // R059 حلاوة باللوز: أساس 100% + 10% لوز
+    const r59=recs.find(x=>x && (x.id==='rec_0059' || x.code==='R059'));
+    if(r59 && (r59.qtyMode!=='base' || !(r59.ingredients||[]).some(i=>Number(i.percentage)===10))){
+      r59.qtyMode='base';
+      r59.ingredients=[
+        {name:'حلاوة طحينية اسبريد سادة', percentage:100},
+        {name:'لوز', percentage:10, cat:'مكسرات'}
+      ];
+      r59.notes='مشتق حلاوة باللوز (منتج نهائي): كمية الأمر = كمية الحلاوة السادة (100%). يضاف عليها 10% لوز من وزن الحلاوة السادة نفسها (إجمالي 110% من الأساس).';
+      r59.updated_at='2026-12-23T11:00:00.000Z';
+    }
+    // R060 حلاوة بالسوداني: أساس 100% + 10% فول سوداني
+    const r60=recs.find(x=>x && (x.id==='rec_0060' || x.code==='R060'));
+    if(r60 && (r60.qtyMode!=='base' || !(r60.ingredients||[]).some(i=>Number(i.percentage)===10))){
+      r60.qtyMode='base';
+      r60.ingredients=[
+        {name:'حلاوة طحينية اسبريد سادة', percentage:100},
+        {name:'فول سوداني', percentage:10, cat:'مكسرات'}
+      ];
+      r60.notes='مشتق حلاوة بالسوداني (منتج نهائي): كمية الأمر = كمية الحلاوة السادة (100%). يضاف عليها 10% فول سوداني من وزن الحلاوة السادة نفسها (إجمالي 110% من الأساس).';
+      r60.updated_at='2026-12-23T11:00:00.000Z';
+    }
+    // نسخ الستيفيا بيور الموازية (R068..R073) + R074 دارك قهوة تركي
+    const _newRecs = [{"id": "rec_0068", "code": "R068", "name": "حلاوة طحينية اسبريد سادة (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "حلاوة", "ingredients": [{"name": "سمسم فاتح", "percentage": 70, "cat": "مكسرات وحبوب"}, {"name": "شورتنج", "percentage": 10, "cat": "زيوت ودهون"}, {"name": "جوز هند", "percentage": 6.5, "cat": "زيوت ودهون"}, {"name": "بولي (بولي ديكستروز)", "percentage": 10, "cat": "ألياف"}, {"name": "سكر اريثريتول", "percentage": 5, "cat": "محليات"}, {"name": "ستيفيا بيور", "percentage": 0.125, "cat": "محليات"}, {"name": "ملح", "percentage": 0.1, "cat": "إضافات"}, {"name": "فانيليا", "percentage": 0.05, "cat": "إضافات"}, {"name": "هيمونه", "percentage": 0.5, "cat": "إضافات"}], "notes": "نسخة موازية بالستيفيا بيور من R057 (حلاوة طحينية اسبريد سادة): 0.05% سكرالوز → 0.125% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا). اسبريد الحلاوة السادة (منتج تام + وسيط لمشتقات الحلاوة). طريقة التحضير: (1) المطحنة: زيت جوز هند 1300 جم + شورتنج 2000 جم + سمسم 14000 جم = 17.3 كجم/دفعة طحن، تُكرر 4 مرات (إجمالي 69.2 كجم) وتُنقل كل دفعة بعد الطحن للكونش 80 كجم. (2) الكونش (بعد تجميع 4 دفعات الطحن): يضاف بولي ديكستروز 8000 جم + إريثريتول مطحون 4000 جم + مستخلص سكرالوز 30 جم (أو بديل: مستخلص ستيفيا 80 جم) + ملح 60 جم + فانيليا 40 جم. إجمالي الدفعة = 81.33 كجم. ملاحظة: كل الكميات محسوبة لكونش 80 كجم (دفعة فعلية ~81.33 كجم). | تحديث: يُضاف هيمونة 0.4% فقط. بدون ليثيسين وبدون أويل بيندر. | تصنيف: تُباع كمنتج نهائي وتُستخدم كوسيط داخل مشتقات الحلاوة.\nالمكونات الصغيرة محسوبة على 80 كجم: فانيليا 40جم (0.05%)، ملح 80جم (0.1%)، سكرالوز 40جم (0.05%)، هيمونة 400جم (0.5%).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "productKind": "both", "variantOf": "R057", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0069", "code": "R069", "name": "مربى فراولة (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "مربى", "ingredients": [{"name": "فراولة", "cat": "فواكه", "percentage": 75.5544}, {"name": "ايزومالت", "cat": "محليات", "percentage": 3.7777}, {"name": "بولي (بولي ديكستروز)", "cat": "ألياف", "percentage": 18.8886}, {"name": "بكتين", "cat": "إضافات", "percentage": 1.1333}, {"name": "ستيفيا بيور", "percentage": 0.0945, "cat": "محليات"}, {"name": "حمض ستريك", "cat": "إضافات", "percentage": 0.5667}, {"name": "سوربات بوتاسيوم", "cat": "إضافات", "percentage": 0.0378}, {"name": "انتي فومنج", "cat": "إضافات", "percentage": 0.0038}], "notes": "نسخة موازية بالستيفيا بيور من R062 (مربى فراولة (ستيفيا/بدون سكر مضاف)): 0.0378% سكرالوز → 0.0945% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا). مربى فراولة بالستيفيا/سكرالوز (دفعة مرجعية 20 كجم فاكهة). النسب لكل 1 كجم فاكهة: إيزومالت 5% من وزن الفاكهة (يُضاف بعد 90°م بعد الطحن والتسوية)؛ بكتين 15 جم/كجم فاكهة (بعد 90°م)؛ بولي ديكستروز 25% من وزن الفاكهة (يُضاف بالتدريج قبل 90°م لمنع التكتل)؛ سكرالوز 0.5 جم/كجم فاكهة؛ حمض ستريك 0.5 جم لكل 1 جم بكتين (يُذاب في محلول 50:50 ماء)؛ سوربات بوتاسيوم 0.5 جم/كجم فاكهة (محلول 50:50 ماء)؛ انتي فومنج 1 جم للتركيبة كلها. تُصب ساخنة في برطمانات زجاج. تنبيه تطوير: يُفضّل قياس الـ Brix/pH (هدف pH ~3.2-3.5) والبسترة حراريًا حسب سمك المربى؛ يمكن استبدال جزء من البوليديكستروز بألياف فاكهة لتحسين القوام وتقليل التبلور. | تحديث: مربى مستقلة بذاتها - لا يُضاف أي إضافات أخرى غير المذكورة في التركيبة (بدون ليثيسين/هيمونة/أويل بيندر/PGPR).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "variantOf": "R062", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0070", "code": "R070", "name": "مربى تين (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "مربى", "ingredients": [{"name": "تين", "cat": "فواكه", "percentage": 75.5544}, {"name": "ايزومالت", "cat": "محليات", "percentage": 3.7777}, {"name": "بولي (بولي ديكستروز)", "cat": "ألياف", "percentage": 18.8886}, {"name": "بكتين", "cat": "إضافات", "percentage": 1.1333}, {"name": "ستيفيا بيور", "percentage": 0.0945, "cat": "محليات"}, {"name": "حمض ستريك", "cat": "إضافات", "percentage": 0.5667}, {"name": "سوربات بوتاسيوم", "cat": "إضافات", "percentage": 0.0378}, {"name": "انتي فومنج", "cat": "إضافات", "percentage": 0.0038}], "notes": "نسخة موازية بالستيفيا بيور من R063 (مربى تين (ستيفيا/بدون سكر مضاف)): 0.0378% سكرالوز → 0.0945% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا). مربى تين بالستيفيا/سكرالوز (دفعة مرجعية 20 كجم فاكهة). النسب لكل 1 كجم فاكهة: إيزومالت 5% من وزن الفاكهة (يُضاف بعد 90°م بعد الطحن والتسوية)؛ بكتين 15 جم/كجم فاكهة (بعد 90°م)؛ بولي ديكستروز 25% من وزن الفاكهة (يُضاف بالتدريج قبل 90°م لمنع التكتل)؛ سكرالوز 0.5 جم/كجم فاكهة؛ حمض ستريك 0.5 جم لكل 1 جم بكتين (يُذاب في محلول 50:50 ماء)؛ سوربات بوتاسيوم 0.5 جم/كجم فاكهة (محلول 50:50 ماء)؛ انتي فومنج 1 جم للتركيبة كلها. تُصب ساخنة في برطمانات زجاج. تنبيه تطوير: يُفضّل قياس الـ Brix/pH (هدف pH ~3.2-3.5) والبسترة حراريًا حسب سمك المربى؛ يمكن استبدال جزء من البوليديكستروز بألياف فاكهة لتحسين القوام وتقليل التبلور. | تحديث: مربى مستقلة بذاتها - لا يُضاف أي إضافات أخرى غير المذكورة في التركيبة (بدون ليثيسين/هيمونة/أويل بيندر/PGPR).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "variantOf": "R063", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0071", "code": "R071", "name": "سبريد ساده حساسيه ستيفيا (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "حساسية", "ingredients": [{"name": "زيت جوز هند", "cat": "زيوت ودهون", "percentage": 18}, {"name": "زيت سبريد", "cat": "زيوت ودهون", "percentage": 10}, {"name": "شورتنج", "cat": "زيوت ودهون", "percentage": 5}, {"name": "كاكاو اسباني", "cat": "كاكاو", "percentage": 2}, {"name": "كاكاو هولندي", "cat": "كاكاو", "percentage": 5}, {"name": "بولي ديكستروز", "cat": "ألياف", "percentage": 8}, {"name": "رز مطحون", "cat": "نشويات", "percentage": 30}, {"name": "ستيفيا بيور", "percentage": 0.025, "cat": "محليات"}], "notes": "نسخة موازية بالستيفيا بيور من R005 (سبريد ساده حساسيه ستيفيا): 0.01% سكرالوز (تلقائي/محلّي) → 0.025% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "erythritol_stevia_pure", "sweetPct": 22, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "variantOf": "R005", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0072", "code": "R072", "name": "شوكولاته ابيض استيفيا (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "عادي", "ingredients": [{"name": "بديل زبدة كاكاو", "cat": "زيوت ودهون", "percentage": 26}, {"name": "زيت جوز هند", "cat": "زيوت ودهون", "percentage": 9}, {"name": "لبن", "cat": "ألبان", "percentage": 45}, {"name": "شرش", "cat": "ألبان", "percentage": 5}, {"name": "PGPR", "cat": "مستحلب", "percentage": 0.3}, {"name": "ستيفيا بيور", "percentage": 0.025, "cat": "محليات"}], "notes": "نسخة موازية بالستيفيا بيور من R049 (شوكولاته ابيض استيفيا): 0.01% سكرالوز (تلقائي/محلّي) → 0.025% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا). شوكولاتة بيضاء ستيفيا - المجموع 100% + ملحقات تلقائية (ليثيسين صويا 0.5% + PGPR 0.3%). لا تستخدم هيمونة (للسبريدات فقط).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "sweet": "erythritol_stevia_pure", "sweetPct": 15, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "qualityChecks": [], "productionSteps": [], "packagingSteps": [], "variantOf": "R049", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0073", "code": "R073", "name": "سبريد بندق حساسيه ستيفيا (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "حساسية", "ingredients": [{"name": "زيت جوز هند", "cat": "زيوت ودهون", "percentage": 20}, {"name": "زيت سبريد", "cat": "زيوت ودهون", "percentage": 5}, {"name": "شورتنج", "cat": "زيوت ودهون", "percentage": 5}, {"name": "كاكاو اسباني", "cat": "كاكاو", "percentage": 2}, {"name": "كاكاو هولندي", "cat": "كاكاو", "percentage": 5}, {"name": "بندق مطحون", "cat": "مكسرات", "percentage": 8}, {"name": "بولي ديكستروز", "cat": "ألياف", "percentage": 7}, {"name": "اريثيرتول", "cat": "محليات", "percentage": 22}, {"name": "رز مطحون", "cat": "نشويات", "percentage": 26}, {"name": "ستيفيا بيور", "percentage": 0.025, "cat": "محليات"}], "notes": "نسخة موازية بالستيفيا بيور من R007 (سبريد بندق حساسيه ستيفيا): 0.01% سكرالوز (تلقائي/محلّي) → 0.025% ستيفيا بيور (ضعف ونصف = 2.5× نسبة السكرالوز — لا يُضاف سكرالوز تلقائيًا).", "created_at": "2026-12-23T11:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "sweet": "stevia_blend", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "variantOf": "R007", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true}, {"id": "rec_0074", "code": "R074", "name": "اسبريد دارك قهوة تركي — حديثة", "unit": "كجم", "type": "إضافية", "category": "قهوة", "ingredients": [{"name": "اسبريد دارك مخزن", "cat": "أساس جاهز", "percentage": 45.4615}, {"name": "اسبريد دارك مخزن عبوة 350 جم", "cat": "عبوات جاهزة", "percentage": 29.6154}, {"name": "قهوة بيور", "cat": "قهوة", "percentage": 18.7692}, {"name": "اسبريد دارك قهوة عبوة 200 جم", "cat": "عبوات جاهزة", "percentage": 6.1538}], "notes": "أُضيفت من ملف (تركيبة اسبريد دارك قهوة تركي — حديثة) بتاريخ 2026-12-21. إجمالي المرجع 13.00 كجم (5.91 + 3.85 + 2.44 + 0.80).", "created_at": "2026-12-21T12:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0}];
+    _newRecs.forEach(nr=>{
+      if(!recs.some(x=>x && (x.code===nr.code || x.id===nr.id))){ recs.push(nr); }
+    });
+    // مطابقة أوامر ديسمبر 2026 مع ملف الإكسيل (مرة واحدة فقط دون المساس بالريسيبي القياسية)
+    if(!localStorage.getItem('ganachti_dec2026_excel_sync_v2')){
+      const _nonDec = ((STATE.orders&&STATE.orders.orders)||[]).filter(o=>!String(o&&o.date||'').startsWith('2026-12'));
+      const _decSync = [{"id": "ord_20261202092537229780", "number": 56, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0049", "recipe_name": "شوكولاته ابيض استيفيا", "code": "R049", "quantity": 150, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-001", "batch": "B043", "exp": "2027-12-02", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "أُضيف فعليًا: بولي ديكستروز 8 كجم + ستيفيا بليند 7 كجم + سكر إريثريتول 7.5 كجم + ليثيسين صويا 0.75 كجم + سكرالوز 0.015 كجم + ملح 0.15 كجم، بدل PGPR المذكور في التركيبة. الباقي (بديل زبدة 39 + زيت جوز هند 13.5 + لبن 67.5 + شرش 7.5) مطابق. (السبب: نقص كمية الإريثريتول في المخزن — حوالي 4 كجم فقط — فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-02T09:25:37.230Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026120200069123456", "number": 69, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 60, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-002", "batch": "B051", "exp": "2027-12-02", "notes": "تركيبة الحلاوة السادة (1 من 3 — الأولى): 60 كجم أساس (الفعلي 61.320 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-02T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261206113238065384", "number": 57, "date": "2026-12-06", "molding_date": "2026-12-06", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0043", "recipe_name": "شوكولاته حساسيه ساده ستيفيا", "code": "R043", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261206-001", "batch": "B044", "exp": "2027-12-06", "notes": "خامات مطابقة لريسيبي شوكولاته حساسيه ساده ستيفيا.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "نقّص الإريثريتول 4 كجم وعوّضها: بولي ديكستروز 4 كجم + ستيفيا بليند 3 كجم + ليثيسين صويا 0.25 كجم + سكرالوز 0.005 كجم + ملح 0.5 كجم. (السبب: نقص كمية الإريثريتول في المخزن، فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-06T11:32:38.066Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121308260878470", "number": 58, "date": "2026-12-13", "molding_date": "2026-12-13", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0002", "recipe_name": "سبريد دارك ساده", "code": "R002", "quantity": 30, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261213-001", "batch": "B045", "exp": "2027-12-13", "notes": "خامات مطابقة لنسب ريسيبي سبريد دارك ساده.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-13T08:26:08.784Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214132508770876", "number": 59, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0006", "recipe_name": "سبريد ساده حساسيه سكر عادي", "code": "R006", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-001", "batch": "B046", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T13:25:08.783Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214202822929999", "number": 60, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0056", "recipe_name": "سبريد غزه حساسيه ساده ستيفيا", "code": "R056", "quantity": 800, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-002", "batch": "B047", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:28:22.943Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214204944288882", "number": 61, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0032", "recipe_name": "قهوه تركي بيور", "code": "R032", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-003", "batch": "B048", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:49:44.289Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214213644672821", "number": 62, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0062", "recipe_name": "مربى فراولة (ستيفيا/بدون سكر مضاف)", "code": "R062", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-004", "batch": "B049", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "الإيزومالت الفعلي 1.690 كجم بدل 3.022 كجم (المطلوب حسب الريسيبي)", "created_at": "2026-12-14T21:36:44.673Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121500070123456", "number": 70, "date": "2026-12-15", "molding_date": "2026-12-15", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261215-001", "batch": "B052", "exp": "2027-12-15", "notes": "تركيبة الحلاوة السادة (2 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-15T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261216122244146874", "number": 65, "date": "2026-12-16", "molding_date": "2026-12-16", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0001", "recipe_name": "سبريد دارك بندق", "code": "R001", "quantity": 30, "unit": "كجم", "operator": "م.آيه", "qa_operator": "", "status": "منجز", "lot": "L261216-002", "batch": "B052", "exp": "2027-12-16", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-16T12:22:44.146Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261218214854196676", "number": 66, "date": "2026-12-18", "molding_date": "2026-12-18", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0060", "recipe_name": "حلاوة طحينية اسبريد بالسوداني", "code": "R060", "quantity": 20, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261218-001", "batch": "B053", "exp": "2027-12-18", "notes": "كمية الأساس 20 كجم حلاوة + 2 كجم فول سوداني (10%) = 22.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-18T21:48:54.197Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261220084317041845", "number": 68, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0061", "recipe_name": "حلاوة طحينية اسبريد بالشوكولاتة", "code": "R061", "quantity": 20.354, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261220-001", "batch": "B054", "exp": "2027-12-20", "notes": "كمية الأساس 20.354 كجم حلاوة + 6% إسباني + 7% هولندي = 23.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T08:43:17.043Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122000071123456", "number": 71, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261220-002", "batch": "B053", "exp": "2027-12-20", "notes": "تركيبة الحلاوة السادة (3 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122100072", "number": 72, "date": "2026-12-21", "molding_date": "2026-12-21", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0074", "recipe_name": "اسبريد دارك قهوة تركي — حديثة", "code": "R074", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "تركيبة جديدة", "lot": "—", "batch": "—", "exp": "—", "notes": "أُضيفت من ملف تركيبة اسبريد دارك قهوة تركي (2026-12-21)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-21T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122200074", "number": 74, "date": "2026-12-22", "molding_date": "2026-12-22", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0007", "recipe_name": "سبريد بندق حساسيه ستيفيا", "code": "R007", "quantity": 50, "unit": "كجم", "operator": "ايه", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261222-001", "batch": "B057", "exp": "2027-12-22", "notes": "رقم الأمر في صورة التطبيق الأصلية: #71 | 142 برطمان × 350 جم | الفعلي 50.555 كجم", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-22T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122300073", "number": 73, "date": "2026-12-23", "molding_date": "2026-12-23", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0058", "recipe_name": "حلاوة طحينية اسبريد بالبندق", "code": "R058", "quantity": 40, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261223-001", "batch": "B059", "exp": "2027-12-23", "notes": "كمية الأساس 40 كجم حلاوة + 4 كجم بندق (3 كجم مجروش + 1 كجم نخالة) = 44.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-23T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}];
+      STATE.orders.orders = _nonDec.concat(_decSync);
+      STATE.orders.next_number = Math.max(75, Number(STATE.orders.next_number)||75);
+      localStorage.setItem('ganachti_dec2026_excel_sync_v2', '2026-12-23T11:00:00.000Z');
+    }
   } catch(e){ console.warn('migrateBaseQtyRecipes', e); }
 }
 async function loadAll() {
@@ -6823,28 +6888,7 @@ function buildIssueVoucherHTML(o, r, logoHTML) {
 }
 
 // طباعة إذن الصرف لوحده
-window.printVoucherOnly = function () {
-  const ov = document.getElementById('printOverlay');
-  const sheet = ov && ov.querySelector('.voucher-sheet');
-  if (!sheet) { window.print(); return; }
-  const doFit = () => {
-    ov.classList.add('pfit');
-    ov.classList.add('voucher-only');
-    sheet.style.width = '200mm';
-    sheet.style.margin = '0 auto';
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96;
-      const h = sheet.scrollHeight;
-      let z = h > 0 ? pagePx / h : 1;
-      if (z < 1) z = z * 0.985;
-      if (z > 1) z = 1;
-      if (z < 0.35) z = 0.35;
-      sheet.style.zoom = Math.floor(z * 1000) / 1000;
-      setTimeout(() => { window.print(); }, 120);
-    }));
-  };
-  if (typeof waitForFonts === 'function') waitForFonts().then(() => setTimeout(doFit, 60));
-  else setTimeout(doFit, 150);
+window.printVoucherOnly = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'voucher');
 };
 window.addEventListener('afterprint', () => {
   const ov = document.getElementById('printOverlay');
@@ -6942,6 +6986,7 @@ function recipeFormHTML(r) {
               <option value="stevia_blend" ${r.sweet==='stevia_blend'?'selected':''}>سكر ستيفيا بليند</option>
               <option value="erythritol_stevia" ${r.sweet==='erythritol_stevia'?'selected':''}>إريثريتول + ستيفيا (مع منشّط)</option>
               <option value="erythritol_sucralose" ${r.sweet==='erythritol_sucralose'?'selected':''}>إريثريتول + سكرالوز (مع منشّط)</option>
+              <option value="erythritol_stevia_pure" ${r.sweet==='erythritol_stevia_pure'?'selected':''}>إريثريتول + ستيفيا بيور (2.5×)</option>
               <option value="normal" ${r.sweet==='normal'?'selected':''}>سكر عادي مطحون</option>
               <option value="date_sugar" ${r.sweet==='date_sugar'?'selected':''}>سكر تمر</option>
               <option value="none" ${r.sweet==='none'?'selected':''}>بدون محلي</option>
@@ -7813,6 +7858,7 @@ function collectAllIngredients(r) {
       'date_sugar': 'سكر تمر',
       'erythritol_stevia': 'إريثريتول + ستيفيا',
       'erythritol_sucralose': 'إريثريتول + سكرالوز',
+      'erythritol_stevia_pure': 'إريثريتول + ستيفيا بيور',
     };
     list.push({ name: sweetMap[r.sweet] || 'محلي', percentage: r.sweetPct, cat: 'محليات' });
   }
@@ -8669,14 +8715,9 @@ window.printOrder = (id) => {
     <div class="ps-toolbar">
       <h3>🖨️ ورقة الإنتاج الرسمية — أمر #${o.number}</h3>
       <button class="save" onclick="savePrintEdits('${id}')">💾 حفظ التعديلات في التركيبة</button>
-      <button onclick="setPrintDesign('a')" title="تصميم كلاسيكي رسمي">🏛️ كلاسيكي</button>
-      <button onclick="setPrintDesign('b')" style="background:#161823;" title="تصميم حديث (تيك توك)">🎵 حديث</button>
-      <button onclick="setPrintDesign('c')" style="background:#0E7C86;" title="تصميم تشغيلي للعامل">🛠️ تشغيلي</button>
-      <button onclick="setPrintDesign('d')" style="background:#0F4C5C;" title="تصميم مرجعي شامل (جداول منظمة)">📊 مرجعي</button>
-      <button onclick="setPrintDesign('e')" style="background:#7F1D2D;" title="تصميم تشغيل سريع (تذكرة مضغوطة)">🎫 تشغيل سريع</button>
-      <button onclick="printOrderBoth()">🖨️ طباعة الكل (عامل + مهندس + إذن صرف)</button>
-      <button onclick="printVoucherOnly()" style="background:#5B3A29;">🧾 إذن صرف الخامات فقط</button>
-      <button onclick="printOrderOnePage()" style="background:#6B4423;">🖨️ نسخة المهندس فقط</button>
+      <button onclick="cleanPrintOrder('${id}')" style="background:#0F766E;" title="ورقة 1: إذن الصرف | ورقة 2: كل المعلومات">🖨️ طباعة الورقتين (إذن + كل المعلومات)</button>
+      <button onclick="cleanPrintVoucher('${id}')" style="background:#5B3A29;">🧾 طباعة إذن الصرف فقط</button>
+      <button onclick="cleanPrintFull('${id}')" style="background:#6B4423;">🖨️ طباعة كل المعلومات في ورقة</button>
       <button onclick="exportOrderPDF('${id}')" style="background:#7C3AED;">📄 تصدير PDF</button>
       <button onclick="exportVoucherEngineerPDF('${id}')" style="background:#0F766E;">📄 PDF (إذن صرف + مهندس)</button>
       <button onclick="exportOrderExcel('${id}')" style="background:#047857;">📊 تصدير Excel</button>
@@ -8911,81 +8952,12 @@ window.printOrder = (id) => {
 // ===== طباعة أمر الإنتاج في صفحة واحدة (Auto-Fit) =====
 // نضيف كلاس .pfit (مقاسات الطباعة) لقياس الارتفاع الحقيقي عند عرض A4، ثم نحسب
 // نسبة zoom تجعل كل المعلومات تتجمّع في صفحة A4 واحدة.
-window.printOrderOnePage = function () {
-  const ov = document.getElementById('printOverlay');
-  if (!ov) { window.print(); return; }
-  const sheet = ov.querySelector('.eng-sheet') || ov.querySelector('.sheet');
-  if (!sheet) { window.print(); return; }
-
-  const doFit = () => {
-    ov.classList.add('pfit');
-    ov.classList.add('onepage');   // يفعّل وضع الصفحة الواحدة في CSS الطباعة
-    ov.classList.add('eng-only');  // يخفي نسخة العامل أثناء طباعة المهندس فقط
-    sheet.style.width = '200mm';   // عرض A4 الصالح للطباعة (210 - هامش 5مم لكل جانب)
-    sheet.style.margin = '0 auto';
-    sheet.style.setProperty('--fit', '1');
-    // ننتظر إعادة الرسم لقياس الارتفاع الطبيعي بدقة (قبل التصغير)
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع A4 الصالح ≈ 1084px
-      const h = sheet.scrollHeight;
-      let z = h > 0 ? pagePx / h : 1;
-      if (z < 1) z = z * 0.985;   // هامش أمان بسيط لتفادي تسرّب سطر لصفحة ثانية
-      if (z > 1) z = 1;           // لا نكبّر المحتوى الصغير
-      // أمر الإنتاج في صفحة واحدة دايمًا: نصغّر لحد 55% والأصغر من كده يكمّل بحجمه الطبيعي
-      if (z < 0.55) z = 0.55;
-      z = Math.floor(z * 1000) / 1000;
-      // التصغير الفعلي عبر zoom (بيشتغل في طباعة Edge/Chrome) + متغير CSS كاحتياط
-      sheet.style.setProperty('--fit', z);
-      sheet.style.zoom = z;
-      setTimeout(() => { window.print(); }, 120);
-    }));
-  };
-
-  if (typeof waitForFonts === 'function') {
-    waitForFonts().then(() => setTimeout(doFit, 60));
-  } else {
-    setTimeout(doFit, 150);
-  }
+window.printOrderOnePage = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'eng');
 };
 
 // تنظيف وضع المقاس المضغوط بعد انتهاء الطباعة (يرجّع العرض الطبيعي على الشاشة)
 // ===== طباعة النسختين (عامل + مهندس) — كل نسخة في صفحة A4 مستقلة =====
-window.printOrderBoth = function () {
-  const ov = document.getElementById('printOverlay');
-  if (!ov) { window.print(); return; }
-  const sheets = ov.querySelectorAll('.sheet');
-  if (!sheets.length) { window.print(); return; }
-  const doFit = () => {
-    ov.classList.add('pfit');      // مقاسات مضغوطة للقياس
-    ov.classList.remove('onepage');
-    sheets.forEach(sheet => {
-      sheet.style.width = '200mm';
-      sheet.style.margin = '0 auto';
-      sheet.style.zoom = '';
-      sheet.style.removeProperty('--fit');
-    });
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع صفحة A4 الصالح ≈ 1084px
-      sheets.forEach(sheet => {
-        const h = sheet.scrollHeight;
-        let z = h > 0 ? pagePx / h : 1;
-        if (z < 1) z = z * 0.985;
-        if (z > 1) z = 1;
-        if (z < 0.35) z = 0.35;
-        // نسخة المهندس بخط كبير زي العامل: ممنوع تتصغّر أوي — لو مش هتيجي في صفحة، تكمّل في صفحة تانية بنفس الحجم
-        if (sheet.classList.contains('eng-sheet') && z < 0.88) z = 1;
-        z = Math.floor(z * 1000) / 1000;
-        sheet.style.setProperty('--fit', z);
-        sheet.style.zoom = z;
-      });
-      setTimeout(() => { window.print(); }, 150);
-    }));
-  };
-  if (typeof waitForFonts === 'function') {
-    waitForFonts().then(() => setTimeout(doFit, 60));
-  } else {
-    setTimeout(doFit, 150);
-  }
+window.printOrderBoth = function () { const o = window.__currentPrintOrder; if (!o) { window.print(); return; } openCleanPrintWindow(o.id, 'both');
 };
 
 window.addEventListener('afterprint', () => {
@@ -10677,10 +10649,71 @@ async function buildOrderPDFHTML(id, mode) {
   }
   return head + serialized + engOverride + '</body></html>';
 }
-// نسخة PDF نظيفة ومبسّطة — بدون zoom ولا CSS قديم (بتشتغل على الموبايل واللاب)
+// ===== واجهة طباعة أوامر الإنتاج النظيفة (ورقتان A4 بالضبط) =====
+// الورقة 1: إذن صرف الخامات فقط | الورقة 2: كل معلومات الأمر في ورقة واحدة
+function orderPrintMeta(o, r, qty, baseMode, totKg, showStaff) {
+  const rows = [
+    ['التركيبة', `${esc(r.name)} (${esc(r.code || o.code || '—')})`, 'الكمية', `${fmt(qty, 3)} ${esc(o.unit || 'كجم')}${baseMode ? ` <span style="color:#7a5028;">(أساس)</span>` : ''}`],
+    ['LOT / BATCH', `${esc(o.lot || '—')} / ${esc(o.batch || '—')}`, 'EXP', esc(o.exp || '—')],
+    ['تاريخ الأمر', esc(o.date || '—'), baseMode ? 'الإجمالي بعد الإضافات' : 'الحالة', baseMode ? `${fmt(totKg, 3)} ${esc(o.unit || 'كجم')}` : esc(o.status || '—')],
+  ];
+  if (showStaff) {
+    const staff = [o.operator, o.prod_weigher, o.prod_maker, o.qa_operator].filter(Boolean).join(' · ');
+    const timing = [o.start_time, o.end_time].filter(Boolean).join(' — ') + (o.duration ? ` (${o.duration})` : '');
+    if (staff || timing || o.molding_date || o.conching_date) {
+      rows.push(['التشغيل / الجودة', staff || '—', 'التوقيت', timing || [o.molding_date && ('صب: ' + o.molding_date), o.conching_date && ('كونش: ' + o.conching_date)].filter(Boolean).join(' · ') || '—']);
+    }
+  }
+  return `<table class="meta"><tbody>${rows.map(c => `<tr><td class="lbl">${c[0]}</td><td>${c[1]}</td><td class="lbl">${c[2]}</td><td>${c[3]}</td></tr>`).join('')}</tbody></table>`;
+}
+function orderPrintTable(ings, qty, baseMode, unit, withCheck) {
+  const rows = ings.map((i, n) => {
+    const nm = (i.n || i.name || '').trim();
+    const pct = Number(i.pct ?? i.percentage) || 0;
+    const pctLabel = baseMode && pct === 100 ? 'أساس (100%)' : (baseMode ? (fmt(pct, 3) + '% من الأساس') : (fmt(pct, 3) + '%'));
+    return `<tr><td class="c" style="width:32px;">${n + 1}</td><td>${esc(nm)}</td><td class="c" style="width:125px;">${pctLabel}</td><td class="c" style="width:115px;">${fmt(pct / 100 * qty, 3)} ${esc(unit)}</td>${withCheck ? '<td class="chk">⬜</td>' : ''}</tr>`;
+  }).join('');
+  const totPct = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0), 0);
+  const totKg = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
+  const tfoot = `<tr class="tot"><td colspan="2">الإجمالي${baseMode ? ' (أساس + إضافات)' : ''}</td><td class="c">${baseMode ? ('100% + ' + fmt(totPct - 100, 3) + '%') : (fmt(totPct, 2) + '%')}</td><td class="c">${fmt(totKg, 3)} ${esc(unit)}</td>${withCheck ? '<td class="c">—</td>' : ''}</tr>`;
+  return `<table class="data"><thead><tr><th class="c">#</th><th>الخامة</th><th class="c">النسبة</th><th class="c">الكمية المطلوبة</th>${withCheck ? '<th class="c">✓</th>' : ''}</tr></thead><tbody>${rows}${tfoot}</tbody></table>`;
+}
+function orderPrintHeader(o, title, tag) {
+  return `<div class="brand">
+      <div><div class="b-title">🍫 جاناشتي بلس</div><div class="b-sub">Chocolate Factory Pro — أمر إنتاج رسمي</div></div>
+      <div class="b-num"><div class="b-sub">${esc(tag)}</div><strong>أمر #${esc(o.number || '—')}</strong> &nbsp; <span class="b-sub">${esc(o.date || '')}</span></div>
+    </div><div class="doc-title"><span>${esc(title)}</span><span style="font-weight:600;font-size:10.5px;">${esc(o.recipe_name || '')}</span></div>`;
+}
+const ORDER_PRINT_CSS = `@page{size:A4 portrait;margin:7mm}
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#fff;color:#1c1206;direction:rtl;font-family:'Cairo','Noto Sans Arabic',Tahoma,Arial,sans-serif!important;font-size:11px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{padding:0}.print-sheet{width:196mm;margin:0 auto 0;break-inside:avoid;page-break-inside:avoid}
+  .brand{display:flex;justify-content:space-between;align-items:center;background:#2C1200;color:#fff;border-radius:7px 7px 0 0;padding:9px 14px}
+  .b-title{font-size:17px;font-weight:900;color:#fff}.b-sub{font-size:10px;color:#F4D9A6}
+  .b-num{text-align:left}.b-num strong{font-size:15px;color:#FBBF24}
+  .doc-title{background:#FBF4E8;border:1px solid #E1D0B4;border-top:0;padding:6px 14px;font-size:13px;font-weight:900;color:#2C1200;display:flex;justify-content:space-between;align-items:center}
+  .meta{width:100%;border-collapse:collapse;margin:9px 0}
+  .meta td{border:1px solid #D9C9AE;padding:5px 8px;font-size:10.8px;vertical-align:top}
+  .meta td.lbl{background:#FBF4E8;font-weight:800;color:#5B3A29;width:88px;white-space:nowrap}
+  table.data{width:100%;border-collapse:collapse;border:1.4px solid #2C1200;margin-top:4px}
+  table.data th{background:#2C1200;color:#fff;font-size:10.5px;padding:6px 7px;text-align:right;border:1px solid #2C1200}
+  table.data td{border:1px solid #D9C9AE;padding:5px 7px;font-size:10.8px;vertical-align:middle}
+  table.data tbody tr:nth-child(even){background:#FAF6F0}
+  table.data tr.tot td{background:#F7E7C6;font-weight:900}
+  .c{text-align:center}.chk{width:28px;text-align:center;font-size:13px}
+  .sec{margin:11px 0 4px;padding:4px 10px;background:#FBF4E8;border-right:4px solid #FE2C55;border-radius:4px;font-size:11.5px;font-weight:900;color:#2C1200;break-after:avoid;page-break-after:avoid}
+  .box{border:1px solid #D9C9AE;border-radius:5px;padding:6px 10px;margin:4px 0;background:#fff;font-size:10.5px;line-height:1.6;white-space:pre-wrap}
+  .warn{background:#FFFBEB;border-color:#F59E0B}
+  ol.steps{margin:3px 0 3px 18px;padding-right:16px;font-size:10.8px;line-height:1.65}
+  ol.steps li{margin-bottom:2px}
+  .sigs{display:flex;justify-content:space-between;gap:10px;margin-top:18px;border-top:1px dashed #C4B195;padding-top:9px;font-size:10.5px}
+  .sigs div{flex:1}.sigs span{display:block;margin-top:16px;border-bottom:1px solid #8C7359;width:90%}
+  .foot{margin-top:9px;text-align:center;font-size:9px;color:#7a5028;border-top:1px solid #E1D0B4;padding-top:4px}
+  .page-break,.html2pdf__page-break{display:block;height:0;break-before:page;break-after:auto;page-break-before:always;page-break-after:auto;break-inside:avoid;page-break-inside:avoid}`;
+const ORDER_PRINT_FIT = `<script>(function(){function fit(){var maxH=(297-14)/25.4*96;document.querySelectorAll('.print-sheet').forEach(function(sh){sh.style.transform='';sh.style.marginBottom='';var h=sh.scrollHeight;if(h>maxH){var z=Math.max(0.6,maxH/h);sh.style.transform='scale('+z+')';sh.style.transformOrigin='top right';sh.style.marginBottom=(-(h-h*z))+'px';}});}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(fit,60)});}else{setTimeout(fit,120);}})();<\/script>`;
+
 async function buildCleanOrderPDFHTML(id, mode) {
-  mode = mode || 'eng';
-  const both = mode === 'both';
+  mode = mode || 'both'; // 'both' | 'voucher' | 'eng'
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return null;
   const r = orderRecipe(o);
@@ -10689,50 +10722,65 @@ async function buildCleanOrderPDFHTML(id, mode) {
   const baseMode = isBaseQtyMode(r);
   const unit = o.unit || 'كجم';
   const ings = (r.ingredients || r.ings || []);
+  const totKg = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
   const list = txt => (txt || []).map(x => typeof x === 'string' ? x : (x && (x.title || x.name || x.text || x.step || ''))).filter(Boolean);
-  const rows = ings.map((i, n) => {
-    const nm = (i.n || i.name || '').trim();
-    const pct = Number(i.pct ?? i.percentage) || 0;
-    const pctLabel = baseMode && pct === 100 ? 'أساس (100%)' : (baseMode ? (fmt(pct,3) + '% من الأساس') : (fmt(pct, 3) + '%'));
-    return `<tr><td style="text-align:center;width:30px;">${n + 1}</td><td>${esc(nm)}</td><td style="text-align:center;width:130px;">${pctLabel}</td><td style="text-align:center;width:110px;">${fmt(pct / 100 * qty, 3)} ${esc(unit)}</td><td style="text-align:center;width:45px;">⬜</td></tr>`;
-  }).join('');
-  const totPct = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0), 0);
-  const totKg  = ings.reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0) / 100 * qty, 0);
-  const head = `<div style="display:flex;justify-content:space-between;border-bottom:3px solid #2C1200;padding-bottom:6px;margin-bottom:10px;">
-    <div><div style="font-size:20px;font-weight:900;">🍫 جاناشتي بلس</div><div style="font-size:11px;color:#7a5028;">Chocolate Factory Pro</div></div>
-    <div style="text-align:left;"><div style="font-size:16px;font-weight:900;">أمر إنتاج #${esc(o.number || '—')}</div><div style="font-size:11px;">${esc(o.date || '')}</div></div>
-  </div>
-  <table style="width:100%;border-collapse:collapse;margin-bottom:10px;">
-    <tr><td><b>التركيبة:</b> ${esc(r.name)} (${esc(r.code || '')})</td><td><b>${baseMode ? 'كمية الأساس' : 'الكمية'}:</b> ${fmt(qty, 3)} ${esc(unit)}${baseMode ? ` &nbsp; <b>الإجمالي بعد الإضافات:</b> ${fmt(totKg,3)} ${esc(unit)}` : ''}</td></tr>
-    <tr><td><b>LOT:</b> ${esc(o.lot || '—')} &nbsp; <b>BATCH:</b> ${esc(o.batch || '—')}</td><td><b>EXP:</b> ${esc(o.exp || '—')}</td></tr>
-  </table>`;
-  const voucher = `<section class="sheet-clean"><h2 style="font-size:17px;margin:8px 0;">📄 إذن صرف الخامات</h2>
-    <table><thead><tr><th>#</th><th>الخامة</th><th>النسبة</th><th>الكمية المطلوبة</th><th>✓</th></tr></thead><tbody>${rows}
-    <tr><td colspan="2" style="text-align:right;font-weight:900;">الإجمالي${baseMode ? ' (أساس + إضافات)' : ''}</td><td style="text-align:center;font-weight:900;">${baseMode ? ('100% + ' + fmt(totPct-100,3) + '%') : (fmt(totPct, 2) + '%')}</td><td style="text-align:center;font-weight:900;">${fmt(totKg, 3)} ${esc(unit)}</td><td>—</td></tr></tbody></table>
-    ${o.konshActual ? `<div style="margin-top:8px;padding:7px 10px;background:#FEF3C7;border:1px solid #F59E0B;border-radius:6px;"><b>⚗️ الموضوع فعليًا في الكونش:</b> ${esc(o.konshActual)}</div>` : ''}
-    <div style="display:flex;justify-content:space-between;margin-top:26px;font-size:12px;"><div>الصرف: ................................</div><div>الاستلام: ................................</div><div>المراجعة: ................................</div></div>
-  </section>`;
   const steps = list(r.productionSteps);
   const qcs = list(r.qualityChecks);
-  const engineer = `<section class="sheet-clean"><h2 style="font-size:17px;margin:8px 0;">🛠️ نسخة المهندس</h2>
-    ${steps.length ? `<h3>خطوات الإنتاج</h3><ol style="margin:4px 20px;line-height:1.8;">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
-    ${qcs.length ? `<h3>فحوصات الجودة</h3><ol style="margin:4px 20px;line-height:1.8;">${qcs.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
-    ${r.notes ? `<h3>ملاحظات</h3><div style="line-height:1.8;">${esc(r.notes)}</div>` : ''}
-    <div style="display:flex;justify-content:space-between;margin-top:26px;font-size:12px;"><div>المشغل: ................................</div><div>المهندس: ................................</div><div>التاريخ: ................................</div></div>
+  const pkgs = list(r.packagingSteps);
+  const stamp = new Date().toLocaleString('en-GB');
+  const konsh = o.konshActual ? `<div class="box warn"><b>⚗️ الموضوع فعليًا في الكونش:</b> ${esc(o.konshActual)}</div>` : '';
+
+  // الورقة 1: إذن صرف الخامات فقط
+  const voucher = `<section class="print-sheet">
+    ${orderPrintHeader(o, '📄 إذن صرف الخامات', 'إذن صرف مخزن')}
+    ${orderPrintMeta(o, r, qty, baseMode, totKg, false)}
+    ${orderPrintTable(ings, qty, baseMode, unit, true)}
+    ${konsh}
+    <div class="sigs"><div>أمين الصرف<span></span></div><div>المستلم<span></span></div><div>المراجعة<span></span></div><div>التاريخ<span></span></div></div>
+    <div class="foot">Ganachti Plus ERP — إذن صرف الخامات لأمر إنتاج #${esc(o.number)} • طُبع: ${esc(stamp)}</div>
   </section>`;
-  const css = `*{margin:0;padding:0;box-sizing:border-box}html,body{direction:rtl;font-family:Tahoma,'Noto Sans Arabic',Arial,sans-serif!important;font-size:12px;line-height:1.7;color:#1c1206;background:#fff}
-    body{padding:10mm}table{width:100%;border-collapse:collapse;border:1px solid #333;margin-bottom:8px}th{background:#2C1200;color:#fff;padding:5px 7px;font-size:11px}td{padding:5px 7px;border-bottom:1px solid #ddd;font-size:11.5px}
-    tbody tr:nth-child(even){background:#FAF6F0}h2{background:#FBF7F0;border-right:5px solid #FE2C55;padding:5px 10px;border-radius:5px}h3{font-size:12.5px;margin:10px 0 3px}
-    .sheet-clean{break-inside:avoid;page-break-inside:avoid}.page-break{break-after:page;page-break-after:always}@page{size:A4 portrait;margin:8mm}`;
-  const body = head + voucher + (both ? `<div class="page-break"></div>` + engineer : (mode === 'eng' ? engineer : ''));
-  return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number || '')}</title><style>${css}</style></head><body>${body}</body></html>`;
+
+  // الورقة 2: كل معلومات الأمر في ورقة واحدة (بيانات + مكونات + خطوات + جودة + ملاحظات)
+  const full = `<section class="print-sheet">
+    ${orderPrintHeader(o, '🛠️ أمر إنتاج — نسخة المهندس والإنتاج', 'كل المعلومات في ورقة واحدة')}
+    ${orderPrintMeta(o, r, qty, baseMode, totKg, true)}
+    <div class="sec">مكونات التركيبة</div>
+    ${orderPrintTable(ings, qty, baseMode, unit, false)}
+    ${steps.length ? `<div class="sec">خطوات الإنتاج</div><ol class="steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    ${qcs.length ? `<div class="sec">فحوصات الجودة</div><ol class="steps">${qcs.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    ${pkgs.length ? `<div class="sec">خطوات التغليف</div><ol class="steps">${pkgs.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
+    ${konsh}
+    ${o.notes ? `<div class="sec">ملاحظات الأمر</div><div class="box">${esc(o.notes)}</div>` : ''}
+    ${r.notes ? `<div class="sec">ملاحظات التركيبة</div><div class="box">${esc(r.notes)}</div>` : ''}
+    <div class="sigs"><div>المشغّل<span></span></div><div>المهندس<span></span></div><div>مراقب الجودة<span></span></div><div>التاريخ<span></span></div></div>
+    <div class="foot">Ganachti Plus ERP — أمر إنتاج #${esc(o.number)} • ${esc(r.code || '')} • طُبع: ${esc(stamp)}</div>
+  </section>`;
+
+  const body = (mode === 'voucher' ? voucher : (mode === 'eng' ? full : voucher + full.replace('<section class="print-sheet">', '<section class="print-sheet" style="break-before:page;page-break-before:always;">', 1)));
+  return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number || '')}</title><style>${ORDER_PRINT_CSS}</style></head><body>${body}${ORDER_PRINT_FIT}</body></html>`;
 }
+function openCleanPrintWindow(id, mode) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('اسمح بالنوافذ المنبثقة عشان الطباعة', 'warning'); return; }
+  try { w.document.open(); w.document.write('<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>جاري تجهيز الطباعة...</title></head><body style="font-family:Tahoma;direction:rtl;padding:30px;color:#5B3A29;">⏳ جاري تجهيز أمر الإنتاج للطباعة...</body></html>'); w.document.close(); } catch (e) {}
+  buildCleanOrderPDFHTML(id, mode).then(html => {
+    if (!html) { try { w.close(); } catch (e) {} toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    let fired = false; const fire = () => { if (fired) return; fired = true; try { w.focus(); w.print(); } catch (e) {} };
+    try { w.onload = () => setTimeout(fire, 350); } catch (e) { setTimeout(fire, 550); }
+    setTimeout(fire, 900);
+  }).catch(e => { try { w.close(); } catch (x) {} toast('تعذر تجهيز الطباعة', 'danger'); console.error(e); });
+}
+window.cleanPrintOrder = function (id) { openCleanPrintWindow(id, 'both'); };
+window.cleanPrintVoucher = function (id) { openCleanPrintWindow(id, 'voucher'); };
+window.cleanPrintFull = function (id) { openCleanPrintWindow(id, 'eng'); };
+
 window.exportOrderPDF = async function(id) {
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) { toast('الأمر مش موجود', 'danger'); return; }
   const r = orderRecipe(o);
   if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
-  const html = await buildCleanOrderPDFHTML(id, 'eng');
+  const html = await buildCleanOrderPDFHTML(id, 'both');
   if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
   const fname = `أمر_إنتاج_${r.code}_${r.name}_${o.date || ('#' + o.number)}`;
   await downloadPDFFromHTML(html, pdfCleanName(fname, 'order.pdf'));
@@ -12942,7 +12990,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-22b';
+  const APP_BUILD = '2026-12-22c';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -12959,7 +13007,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21g'; b.title = 'النسخة 2026-12-22a — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21h'; b.title = 'النسخة 2026-12-22c — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
