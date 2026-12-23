@@ -5489,6 +5489,27 @@ function renderDailyViewer() {
       </tr>`).join('')}</tbody>
     </table></div>`;
 }
+
+function styleSheetA4(ws, opts){
+  opts = opts || {};
+  ws['!margins'] = {left:0.3,right:0.3,top:0.5,bottom:0.5,header:0.2,footer:0.2};
+  ws['!pageSetup'] = {orientation: opts.landscape ? 'landscape' : 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: opts.fitToHeight || 0, scale: undefined};
+  ws['!sheetViews'] = ws['!sheetViews'] || [{rightToLeft:true}];
+  if(ws['!sheetViews'][0]) ws['!sheetViews'][0].rightToLeft = true;
+  // freeze header row
+  if(!ws['!freeze']) ws['!freeze'] = {xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};
+  return ws;
+}
+function setCols(ws, widths){ ws['!cols'] = widths.map(w=>({wch:w})); return ws; }
+function autoFitCols(aoa, maxW){
+  maxW = maxW || 42;
+  const cols=[]; (aoa||[]).forEach(row=>{ (row||[]).forEach((v,i)=>{ const len = String(v==null?'':v).length; const w = Math.min(maxW, Math.max(cols[i]||8, Math.min(30, len*1.1+2))); cols[i]=Math.max(cols[i]||8,w); }); });
+  return cols.map(w=>({wch:Math.ceil(w)}));
+}
+function writeA4Workbook(wb, filename, opts){
+  (wb.SheetNames||[]).forEach(n=>{ const ws=wb.Sheets[n]; if(ws) styleSheetA4(ws, opts); });
+  XLSX.writeFile(wb, filename);
+}
 function exportFinishedExcel() {
   if (typeof XLSX === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const items = (STATE.finished && STATE.finished.items) || [];
@@ -5501,7 +5522,7 @@ function exportFinishedExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'المخزون التام');
-  XLSX.writeFile(wb, 'finished_inventory.xlsx');
+  writeA4Workbook(wb, 'finished_inventory.xlsx');
   toast('تم تصدير المخزون التام (' + rows.length + ' صنف)', 'success');
 }
 function exportWipExcel() {
@@ -5514,7 +5535,7 @@ function exportWipExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'الوسيط');
-  XLSX.writeFile(wb, 'wip_inventory.xlsx');
+  writeA4Workbook(wb, 'wip_inventory.xlsx');
   toast('تم تصدير الوسيط (' + rows.length + ' صنف)', 'success');
 }
 function exportSalesExcel() {
@@ -5530,7 +5551,7 @@ function exportSalesExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'طلبات العملاء');
-  XLSX.writeFile(wb, 'customer_orders.xlsx');
+  writeA4Workbook(wb, 'customer_orders.xlsx');
   toast('تم تصدير طلبات العملاء (' + orders.length + ' طلبية · ' + rows.length + ' سطر)', 'success');
 }
 
@@ -6395,7 +6416,7 @@ $('#invExcelTplBtn')?.addEventListener('click', () => {
     ws['!cols'] = [{ wch: 30 }, { wch: 18 }, { wch: 10 }, { wch: 13 }, { wch: 32 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'الجرد');
-    XLSX.writeFile(wb, 'قالب_جرد_المخزون.xlsx');
+    writeA4Workbook(wb, 'قالب_جرد_المخزون.xlsx');
     toast('⬇️ تم تنزيل قالب الجرد', 'success');
   } catch (err) { toast('خطأ: ' + err.message, 'danger'); }
 });
@@ -8735,6 +8756,72 @@ window.printOrder = (id) => {
         #printOverlay .eng-sheet table.ps-tbl .ps-pct { width:32px !important; }
         #printOverlay .eng-sheet table.ps-tbl .ps-stage { font-size:8px !important; }
       }
+
+      /* ===== ورقة A4 كاملة لكل مستند: نسخة لوحدها بدون فراغات أو صفحات زيادة ===== */
+      #printOverlay.pfit .sheet, #printOverlay.pfit .sheet.eng-sheet {
+        width:200mm !important; max-width:200mm !important; padding:4mm 5mm !important;
+        font-size:9.2px !important; line-height:1.3 !important; box-shadow:none !important;
+        border-radius:4px !important; margin:0 auto !important;
+      }
+      #printOverlay.pfit .eng-sheet > * { grid-area:auto !important; order:0 !important; min-width:0 !important; width:100% !important; }
+      #printOverlay.pfit .eng-sheet .ps-head { grid-template-columns:42px 1fr auto !important; gap:8px !important; padding:0 0 4px !important; margin:0 !important; }
+      #printOverlay.pfit .eng-sheet .ps-head .logo-box { width:42px !important; height:42px !important; padding:2px !important; }
+      #printOverlay.pfit .eng-sheet .ps-head h1 { font-size:16px !important; }
+      #printOverlay.pfit .eng-sheet .ps-head .sub { font-size:8.5px !important; }
+      #printOverlay.pfit .eng-sheet .ps-head .sub + .sub { font-size:11px !important; padding:1px 7px !important; }
+      #printOverlay.pfit .eng-sheet .copy-tag.eng { font-size:8px !important; padding:1px 6px !important; }
+      #printOverlay.pfit .eng-sheet .ps-num { min-width:70px !important; padding:3px 8px !important; border-width:1.5px !important; }
+      #printOverlay.pfit .eng-sheet .ps-num .num { font-size:17px !important; }
+      #printOverlay.pfit .eng-sheet .ps-num .lbl { font-size:8px !important; }
+      #printOverlay.pfit .eng-sheet .ps-meta { grid-template-columns:repeat(5,1fr) !important; gap:0 !important; margin:0 !important; }
+      #printOverlay.pfit .eng-sheet .ps-meta .cell, #printOverlay.pfit .eng-sheet .ps-meta .cell.hot { padding:2px 5px !important; }
+      #printOverlay.pfit .eng-sheet .ps-meta .lbl { font-size:8px !important; }
+      #printOverlay.pfit .eng-sheet .ps-meta .val { font-size:9.5px !important; }
+      #printOverlay.pfit .eng-sheet .rule-box { font-size:8.5px !important; padding:3px 6px !important; margin:0 0 3px !important; line-height:1.26 !important; border-radius:4px !important; }
+      #printOverlay.pfit .eng-sheet .mfg-rules { gap:3px !important; margin:3px 0 !important; display:grid !important; grid-template-columns:1fr 1fr !important; }
+      #printOverlay.pfit .eng-sheet .mfg-box { font-size:8.5px !important; padding:3px 6px !important; line-height:1.25 !important; border-radius:4px !important; }
+      #printOverlay.pfit .eng-sheet .mfg-title { font-size:9.5px !important; padding-bottom:1px !important; margin-bottom:2px !important; }
+      #printOverlay.pfit .eng-sheet .mfg-row { font-size:8.5px !important; padding:0.5px 0 !important; }
+      #printOverlay.pfit .eng-sheet .mfg-highlight, #printOverlay.pfit .eng-sheet .mfg-warn { font-size:8.5px !important; padding:2px 5px !important; margin-top:2px !important; }
+      #printOverlay.pfit .eng-sheet .section-h, #printOverlay.pfit .eng-sheet .section-h[style] { font-size:9.5px !important; padding:2px 7px !important; margin:4px 0 3px !important; border-radius:4px !important; }
+      #printOverlay.pfit .eng-sheet .eng-cols { display:grid !important; grid-template-columns:1fr 1fr 1fr !important; gap:5px !important; align-items:start !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl { margin:0 0 4px !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl th { font-size:8px !important; padding:2px 4px !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl td { font-size:8.5px !important; padding:1.5px 4px !important; line-height:1.2 !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-amt, #printOverlay.pfit .eng-sheet table.ps-tbl .ps-amt strong { font-size:9.5px !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-chk { font-size:11px !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-stage { font-size:7.5px !important; }
+      #printOverlay.pfit .eng-sheet table.ps-tbl tr.total td { font-size:9.5px !important; padding:2px 4px !important; }
+      #printOverlay.pfit .eng-sheet .ps-list li, #printOverlay.pfit .eng-sheet .qc-list li { font-size:8px !important; padding:1.5px 5px !important; margin-bottom:1.5px !important; line-height:1.2 !important; }
+      #printOverlay.pfit .eng-sheet .notes-box { font-size:8.5px !important; padding:3px 6px !important; line-height:1.24 !important; }
+      #printOverlay.pfit .eng-sheet .eng-sum > div { padding:2px 4px !important; }
+      #printOverlay.pfit .eng-sheet .eng-sum > div > div:first-child { font-size:8px !important; }
+      #printOverlay.pfit .eng-sheet .eng-sum > div > div:last-child { font-size:12px !important; }
+      #printOverlay.pfit .eng-sheet .eng-sigs { margin-top:5px !important; gap:10px !important; }
+      #printOverlay.pfit .eng-sheet .eng-sigs div[style*="font-size:10px"] { font-size:8.5px !important; }
+      #printOverlay.pfit .eng-sheet .eng-sigs div[style*="font-size:8px"] { font-size:7.5px !important; }
+      #printOverlay.pfit .eng-sheet .allergy-warn { padding:3px 6px !important; margin:0 0 4px !important; }
+      #printOverlay.pfit .eng-sheet .allergy-warn .aw-title { font-size:9.5px !important; margin-bottom:1px !important; }
+      #printOverlay.pfit .eng-sheet .allergy-warn .aw-row { font-size:8.5px !important; padding:1px 0 !important; }
+      #printOverlay.pfit .eng-sheet .allergy-warn .aw-dot { width:10px !important; height:10px !important; }
+      #printOverlay.pfit .eng-sheet .footer-stamp { font-size:7.5px !important; margin-top:4px !important; padding-top:2px !important; }
+      #printOverlay.pfit .voucher-sheet .vhead { margin-bottom:4px !important; gap:8px !important; }
+      #printOverlay.pfit .voucher-sheet .vhead .vlogo { width:42px !important; height:42px !important; }
+      #printOverlay.pfit .voucher-sheet .vco .n { font-size:15px !important; }
+      #printOverlay.pfit .voucher-sheet .vco .a { font-size:8px !important; }
+      #printOverlay.pfit .voucher-sheet .vbar { font-size:12px !important; padding:3px !important; margin:3px 0 5px !important; }
+      #printOverlay.pfit .voucher-sheet table.vt { font-size:8px !important; margin-bottom:4px !important; }
+      #printOverlay.pfit .voucher-sheet table.vt td, #printOverlay.pfit .voucher-sheet table.vt th { padding:1.2px 3px !important; font-size:8px !important; line-height:1.18 !important; }
+      #printOverlay.pfit .voucher-sheet tr.vtot td { font-size:9px !important; }
+      #printOverlay.pfit .wk .wk-head h1 { font-size:16px !important; }
+      #printOverlay.pfit .wk .step { padding:4px 8px !important; margin-bottom:4px !important; font-size:10px !important; }
+      #printOverlay.pfit .wk .step .mat { font-size:9.5px !important; line-height:1.35 !important; }
+      #printOverlay.pfit .worker-sheet { padding:4mm 6mm !important; }
+      #printOverlay.pfit .voucher-sheet { padding:4mm 5mm !important; }
+      @media print {
+        #printOverlay.pfit .sheet, #printOverlay.pfit .sheet.eng-sheet { padding:4mm 5mm !important; min-height:287mm !important; }
+        #printOverlay.pfit .sheet.voucher-sheet { display:block !important; }
+      }
     </style>
 
     <div class="ps-toolbar">
@@ -8747,6 +8834,7 @@ window.printOrder = (id) => {
       <button onclick="setPrintDesign('e')" style="background:#7F1D2D;" title="تصميم تشغيل سريع (تذكرة مضغوطة)">🎫 تشغيل سريع</button>
       <button onclick="printOrderBoth()">🖨️ طباعة الكل (عامل + مهندس + إذن صرف)</button>
       <button onclick="printVoucherOnly()" style="background:#5B3A29;">🧾 إذن صرف الخامات فقط</button>
+      <button onclick="printWorkerOnly()" style="background:#047857;">🖨️ نسخة العامل فقط</button>
       <button onclick="printOrderOnePage()" style="background:#6B4423;">🖨️ نسخة المهندس فقط</button>
       <button onclick="exportOrderPDF('${id}')" style="background:#7C3AED;">📄 تصدير PDF</button>
       <button onclick="exportVoucherEngineerPDF('${id}')" style="background:#0F766E;">📄 PDF (إذن صرف + مهندس)</button>
@@ -8979,85 +9067,44 @@ window.printOrder = (id) => {
   window.__currentPrintOrder = o;
 };
 
-// ===== طباعة أمر الإنتاج في صفحة واحدة (Auto-Fit) =====
-// نضيف كلاس .pfit (مقاسات الطباعة) لقياس الارتفاع الحقيقي عند عرض A4، ثم نحسب
-// نسبة zoom تجعل كل المعلومات تتجمّع في صفحة A4 واحدة.
-window.printOrderOnePage = function () {
+// ===== ورقة A4 كاملة لكل نسخة: العامل / المهندس / إذن الصرف، كل مستند لوحده =====
+function applyFitA4(ov, mode) {
+  const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع A4 الصالح ≈ 1084px
+  const sheets = Array.from(ov.querySelectorAll('.sheet'));
+  sheets.forEach(sh => {
+    sh.style.zoom = '';
+    sh.style.removeProperty('--fit');
+    sh.style.width = '200mm';
+    sh.style.margin = '0 auto';
+  });
+  sheets.forEach(sh => {
+    let z = sh.scrollHeight > 0 ? pagePx / sh.scrollHeight : 1;
+    if (z > 1) z = 1;              // لا نكبّر الخط
+    if (z < 0.42) z = 0.42;
+    z = Math.floor(z * 992) / 1000; // هامش أمان بسيط
+    sh.style.setProperty('--fit', z);
+    sh.style.zoom = z;
+  });
+}
+function prepareA4Print(mode, callback) {
   const ov = document.getElementById('printOverlay');
   if (!ov) { window.print(); return; }
-  const sheet = ov.querySelector('.eng-sheet') || ov.querySelector('.sheet');
-  if (!sheet) { window.print(); return; }
-
   const doFit = () => {
+    ov.classList.remove('onepage', 'eng-only', 'voucher-only', 'worker-only');
     ov.classList.add('pfit');
-    ov.classList.add('onepage');   // يفعّل وضع الصفحة الواحدة في CSS الطباعة
-    ov.classList.add('eng-only');  // يخفي نسخة العامل أثناء طباعة المهندس فقط
-    sheet.style.width = '200mm';   // عرض A4 الصالح للطباعة (210 - هامش 5مم لكل جانب)
-    sheet.style.margin = '0 auto';
-    sheet.style.setProperty('--fit', '1');
-    // ننتظر إعادة الرسم لقياس الارتفاع الطبيعي بدقة (قبل التصغير)
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع A4 الصالح ≈ 1084px
-      const h = sheet.scrollHeight;
-      let z = h > 0 ? pagePx / h : 1;
-      if (z < 1) z = z * 0.985;   // هامش أمان بسيط لتفادي تسرّب سطر لصفحة ثانية
-      if (z > 1) z = 1;           // لا نكبّر المحتوى الصغير
-      // أمر الإنتاج في صفحة واحدة دايمًا: نصغّر لحد 55% والأصغر من كده يكمّل بحجمه الطبيعي
-      if (z < 0.55) z = 0.55;
-      z = Math.floor(z * 1000) / 1000;
-      // التصغير الفعلي عبر zoom (بيشتغل في طباعة Edge/Chrome) + متغير CSS كاحتياط
-      sheet.style.setProperty('--fit', z);
-      sheet.style.zoom = z;
-      setTimeout(() => { window.print(); }, 120);
-    }));
+    if (mode === 'eng') ov.classList.add('eng-only');
+    else if (mode === 'voucher') ov.classList.add('voucher-only');
+    else if (mode === 'worker') ov.classList.add('worker-only');
+    applyFitA4(ov, mode);
+    setTimeout(() => { if (callback) callback(); window.print(); }, 140);
   };
-
-  if (typeof waitForFonts === 'function') {
-    waitForFonts().then(() => setTimeout(doFit, 60));
-  } else {
-    setTimeout(doFit, 150);
-  }
-};
-
-// تنظيف وضع المقاس المضغوط بعد انتهاء الطباعة (يرجّع العرض الطبيعي على الشاشة)
-// ===== طباعة النسختين (عامل + مهندس) — كل نسخة في صفحة A4 مستقلة =====
-window.printOrderBoth = function () {
-  const ov = document.getElementById('printOverlay');
-  if (!ov) { window.print(); return; }
-  const sheets = ov.querySelectorAll('.sheet');
-  if (!sheets.length) { window.print(); return; }
-  const doFit = () => {
-    ov.classList.add('pfit');      // مقاسات مضغوطة للقياس
-    ov.classList.remove('onepage');
-    sheets.forEach(sheet => {
-      sheet.style.width = '200mm';
-      sheet.style.margin = '0 auto';
-      sheet.style.zoom = '';
-      sheet.style.removeProperty('--fit');
-    });
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع صفحة A4 الصالح ≈ 1084px
-      sheets.forEach(sheet => {
-        const h = sheet.scrollHeight;
-        let z = h > 0 ? pagePx / h : 1;
-        if (z < 1) z = z * 0.985;
-        if (z > 1) z = 1;
-        if (z < 0.35) z = 0.35;
-        // نسخة المهندس بخط كبير زي العامل: ممنوع تتصغّر أوي — لو مش هتيجي في صفحة، تكمّل في صفحة تانية بنفس الحجم
-        if (sheet.classList.contains('eng-sheet') && z < 0.88) z = 1;
-        z = Math.floor(z * 1000) / 1000;
-        sheet.style.setProperty('--fit', z);
-        sheet.style.zoom = z;
-      });
-      setTimeout(() => { window.print(); }, 150);
-    }));
-  };
-  if (typeof waitForFonts === 'function') {
-    waitForFonts().then(() => setTimeout(doFit, 60));
-  } else {
-    setTimeout(doFit, 150);
-  }
-};
+  if (typeof waitForFonts === 'function') waitForFonts().then(() => setTimeout(doFit, 60));
+  else setTimeout(doFit, 130);
+}
+window.printOrderOnePage = function () { prepareA4Print('eng'); };
+window.printVoucherOnly = function () { prepareA4Print('voucher'); };
+window.printWorkerOnly  = function () { prepareA4Print('worker'); };
+window.printOrderBoth   = function () { prepareA4Print('all'); };
 
 window.addEventListener('afterprint', () => {
   const ov = document.getElementById('printOverlay');
@@ -9068,9 +9115,7 @@ window.addEventListener('afterprint', () => {
     sheet.style.width = '';
     sheet.style.margin = '';
   });
-  ov.classList.remove('pfit');
-  ov.classList.remove('onepage');
-  ov.classList.remove('eng-only');
+  ov.classList.remove('pfit', 'onepage', 'eng-only', 'voucher-only', 'worker-only');
 });
 
 window.addStep = () => {
@@ -9481,7 +9526,7 @@ function exportStocktakeExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'جرد فعلي');
-  XLSX.writeFile(wb, 'stocktake_' + st.date + '.xlsx');
+  writeA4Workbook(wb, 'stocktake_' + st.date + '.xlsx');
   toast('✅ تم تصدير تقرير الجرد', 'success');
 }
 
@@ -9922,17 +9967,21 @@ function reportPDFBaseCSS() {
   return `
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{background:#fff;color:#000}
-  body{font-family:'Cairo',Tahoma,Arial,sans-serif;direction:rtl;padding:12mm;font-size:12px}
-  h1{font-size:21px;color:#2C1200;margin-bottom:2px} .sub{color:#7a5028;font-size:12px;font-weight:600;margin-bottom:12px}
-  h3{font-size:15px;color:#2C1200;background:#FBF7F0;border:1px solid #D4C5A9;border-radius:8px;padding:7px 12px;margin:18px 0 6px}
-  table{width:100%;border-collapse:collapse;border:2px solid #2C1200;margin-bottom:8px}
-  thead tr{background:#2C1200;color:#FBBF24} th{padding:8px;font-size:12.5px;text-align:right}
-  td{padding:6px 9px;border-bottom:1px solid #E8DFCE;font-size:12.5px} tbody tr:nth-child(even){background:#FBF7F0}
-  .tot td{background:#FDEBC8;font-weight:900} .footer{margin-top:18px;padding-top:8px;border-top:1px dashed #D4C5A9;text-align:center;font-size:10px;color:#7a5028}
-  .item-wrap{page-break-inside:avoid;margin-bottom:16px}
-  tr{page-break-inside:avoid}
+  body{font-family:'Cairo',Tahoma,Arial,sans-serif;direction:rtl;padding:6mm;font-size:11px;line-height:1.4}
+  h1{font-size:18px;color:#2C1200;margin-bottom:2px} .sub{color:#7a5028;font-size:10px;font-weight:600;margin-bottom:8px}
+  h3{font-size:13px;color:#2C1200;background:#FBF7F0;border:1px solid #D4C5A9;border-radius:6px;padding:5px 10px;margin:10px 0 4px}
+  table{width:100%;border-collapse:collapse;border:1.5px solid #2C1200;table-layout:fixed}
+  thead{display:table-header-group} tfoot{display:table-footer-group}
+  thead tr{background:#2C1200;color:#FBBF24}
+  th{padding:5px 6px;font-size:10.5px;text-align:center}
+  td{padding:4px 6px;border-bottom:1px solid #E8DFCE;font-size:10.5px;vertical-align:top;word-break:break-word} tbody tr:nth-child(even){background:#FBF7F0}
+  .tot td{background:#FDEBC8;font-weight:900}
+  .footer{margin-top:8px;padding-top:4px;border-top:1px dashed #D4C5A9;text-align:center;font-size:9px;color:#7a5028}
+  .item-wrap{break-inside:avoid-page;page-break-inside:avoid;margin:0 0 8px}
+  .page-break,.pdf-page-break{break-after:page;page-break-after:always;height:0}
+  tr{break-inside:avoid;page-break-inside:avoid}
   @page{size:A4 portrait;margin:8mm}
-  @media print{*{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}}
+  @media print{*{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important} body{padding:0}}
   `;
 }
 window.printReportHTML = function(title, subtitle, bodyHtml, filename) {
@@ -10048,7 +10097,7 @@ window.exportRecipeExcel = function(id) {
   ws['!rtl'] = true;
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'الريسيبي');
-  XLSX.writeFile(wb, xlsxCleanName(`ريسيبي_${r.code}_${r.name}`, 'recipe.xlsx'));
+  writeA4Workbook(wb, xlsxCleanName(`ريسيبي_${r.code}_${r.name}`, 'recipe.xlsx'));
   toast('✅ تم تصدير الـ Excel', 'success');
 };
 
@@ -10123,7 +10172,7 @@ window.exportAllRecipesExcel = function() {
     XLSX.utils.book_append_sheet(wb, ws, safeName((r.code || 'R' + ri) + '_' + (r.name || ''), ri));
   });
 
-  XLSX.writeFile(wb, `تركيبات_جاناشتي_بلس_${new Date().toISOString().slice(0,10)}.xlsx`);
+  writeA4Workbook(wb, `تركيبات_جاناشتي_بلس_${new Date().toISOString().slice(0,10)}.xlsx`);
   toast(`✅ تم تصدير ${recipes.length} ريسيبي — كل ريسيبي في شيت مستقل`, 'success');
 };
 // ===== تصدير كل التركيبات PDF: ملف واحد شامل =====
@@ -10613,7 +10662,7 @@ window.exportAllRecipesPDF = async function() {
 // ===== تصدير أمر إنتاج لـ PDF (تنزيل مباشر — نسخة المهندس في صفحة A4 واحدة) =====
 async function buildOrderPDFHTML(id, mode) {
   mode = mode || 'eng';
-  const both = mode === 'both';
+  const both = mode === 'both' || mode === 'all';
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return null;
   printOrder(id);
@@ -10622,15 +10671,18 @@ async function buildOrderPDFHTML(id, mode) {
   const inner = ov.innerHTML;
   const base = pdfAppBaseHref();
   const designCls = (ov.className || '').split(/\s+/).filter(c => /^po-[a-e]$/.test(c)).join(' ');
-  const head = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number)} — ${esc(o.recipe_name || '')}</title>${base ? `<base href="${base}">` : ''}<link href="vendor/fonts.css" rel="stylesheet"><style>
+  const appPrintCss = [...document.querySelectorAll('style')].map(st => st.textContent || '').filter(t => t.includes('#printOverlay')).join('\n');
+  const head = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number)} — ${esc(o.recipe_name || '')}</title>${base ? `<base href="${base}">` : ''}<link href="vendor/fonts.css" rel="stylesheet"><style>${appPrintCss}</style><style>
     *{margin:0;padding:0;box-sizing:border-box}
     html,body{margin:0!important;padding:0!important;background:#fff!important;}
     #printOverlay{position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff !important;width:auto !important;}
     #printOverlay .ps-toolbar,#printOverlay .add-row,#printOverlay .del{display:none!important;}
     #printOverlay .sheet{box-shadow:none!important;}
     #printOverlay .pdf-page-break{display:block!important;height:0!important;break-after:page!important;page-break-after:always!important;}
+    #printOverlay .page-break{display:none!important;}
     #printOverlay.voucher-only .worker-sheet,#printOverlay.voucher-only .eng-sheet,#printOverlay.voucher-only .pdf-page-break{display:none!important;}
     #printOverlay.eng-only .worker-sheet,#printOverlay.eng-only .voucher-sheet,#printOverlay.eng-only .pdf-page-break{display:none!important;}
+    #printOverlay.worker-only .eng-sheet,#printOverlay.worker-only .voucher-sheet,#printOverlay.worker-only .page-break{display:none!important;}
     #printOverlay .sheet{width:200mm!important;max-width:200mm!important;margin:0 auto!important;}
     @page{size:A4 portrait;margin:0}
     #printOverlay td.vv{unicode-bidi:isolate!important;}
@@ -10647,7 +10699,7 @@ async function buildOrderPDFHTML(id, mode) {
       #printOverlay .sheet, #printOverlay .sheet.eng-sheet { padding: 6mm 5mm !important; max-width: 100% !important; }
     }
   </style></head><body>`;
-  const fitCls = mode === 'voucher' ? ' voucher-only' : (both ? '' : ' eng-only');
+  const fitCls = mode === 'voucher' ? ' voucher-only' : (mode === 'worker' ? ' worker-only' : (both ? '' : ' eng-only'));
   const wrapOpen = `<div id="printOverlay" class="${designCls} pfit${fitCls}" style="position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff;">`;
   const wrapClose = '</div></body></html>';
   const engOverride = `<style>
@@ -10709,43 +10761,29 @@ async function buildOrderPDFHTML(id, mode) {
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const iov = idoc.getElementById('printOverlay');
     if (iov) {
-      iov.querySelectorAll('.ps-toolbar, .worker-sheet, .page-break, .add-row, .del').forEach(el => el.remove());
+      iov.querySelectorAll('.ps-toolbar, .page-break, .add-row, .del').forEach(el => el.remove());
       const eng = iov.querySelector('.eng-sheet');
       const voucher = iov.querySelector('.voucher-sheet');
+      const worker = iov.querySelector('.worker-sheet');
       let sheets;
-      if (mode === 'voucher' && voucher) {
-        if (eng) eng.remove();
-        sheets = [voucher];
-      } else if (both && eng && voucher) {
-        voucher.parentNode.insertBefore(voucher, eng);
-        const br = idoc.createElement('div');
-        br.className = 'pdf-page-break';
-        eng.parentNode.insertBefore(br, eng);
-        sheets = [voucher, eng];
+      if (mode === 'voucher' && voucher) { [worker, eng].forEach(x => x && x.remove()); sheets = [voucher]; }
+      else if (mode === 'worker' && worker) { [eng, voucher].forEach(x => x && x.remove()); sheets = [worker]; }
+      else if (both && eng && voucher) {
+        const ordered = [worker, eng, voucher].filter(Boolean);
+        // insert page breaks between sheets
+        for (let k=1;k<ordered.length;k++){
+          const br = idoc.createElement('div'); br.className='pdf-page-break';
+          ordered[k].parentNode.insertBefore(br, ordered[k]);
+        }
+        sheets = ordered;
       } else {
-        if (voucher) voucher.remove();
-        sheets = [eng || iov.querySelector('.sheet')];
+        const keep = eng || worker || voucher || iov.querySelector('.sheet');
+        [worker, voucher, eng].filter(Boolean).forEach(x => { if (x !== keep) x.remove(); });
+        sheets = [keep].filter(Boolean);
       }
       sheets = sheets.filter(Boolean);
-      sheets.forEach(sh => {
-        sh.style.width = '200mm';
-        sh.style.margin = '0 auto';
-        sh.style.setProperty('--fit', '1');
-        sh.style.zoom = '1';
-      });
+      applyFitA4(iov, mode);
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const pagePx = (297 - 10) / 25.4 * 96;
-      sheets.forEach(sh => {
-        const shH = sh.scrollHeight;
-        let z = shH > 0 ? pagePx / shH : 1;
-        if (z < 1) z = z * 0.95;
-        if (z > 1) z = 1;
-        if (z < 0.35) z = 0.35;
-        // PDF: لا نستخدم zoom — بيصغّر النص ويلخبطه على الموبايل؛ خلّي الورقة تتقسم لصفحات لو احتاجت
-        z = 1;
-        sh.style.setProperty('--fit', 1);
-        sh.style.zoom = 1;
-      });
       serialized = iov.outerHTML;
     }
   } catch (e) {
@@ -10757,14 +10795,14 @@ async function buildOrderPDFHTML(id, mode) {
 }
 // واجهة الطباعة / PDF تستخدم التصميم التشغيلي الغني الأصلي (إذن الصرف + نسخة المهندس بكل معلومات التشغيل)
 async function buildCleanOrderPDFHTML(id, mode) {
-  return buildOrderPDFHTML(id, mode || 'both');
+  return buildOrderPDFHTML(id, mode === 'all' ? 'both' : (mode || 'both'));
 }
 window.exportOrderPDF = async function(id) {
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) { toast('الأمر مش موجود', 'danger'); return; }
   const r = orderRecipe(o);
   if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
-  const html = await buildCleanOrderPDFHTML(id, 'both');
+  const html = await buildOrderPDFHTML(id, 'all');
   if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
   const fname = `أمر_إنتاج_${r.code}_${r.name}_${o.date || ('#' + o.number)}`;
   await downloadPDFFromHTML(html, pdfCleanName(fname, 'order.pdf'));
@@ -10772,7 +10810,7 @@ window.exportOrderPDF = async function(id) {
 
 // طباعة نظيفة من المتصفح (بدون تفكيك/ملحقات مشتقة)
 window.cleanPrintOrder = async function (id) {
-  const html = await buildCleanOrderPDFHTML(id, 'both');
+  const html = await buildOrderPDFHTML(id, 'all');
   if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
   const w = window.open('', '_blank');
   if (!w) { toast('اسمح بالنوافذ المنبثقة عشان الطباعة', 'warning'); return; }
@@ -10836,7 +10874,7 @@ window.exportOrderExcel = function(id) {
   const sheetName = (String(r.code || '') + ' ' + String(r.name || 'أمر الإنتاج')).replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'أمر الإنتاج';
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   const xlsName = xlsxCleanName(`أمر_إنتاج_${r.code}_${r.name}_${o.date || ''}`, `order_${o.number || ''}.xlsx`);
-  XLSX.writeFile(wb, xlsName);
+  writeA4Workbook(wb, xlsName);
   toast('✅ تم تصدير الـ Excel: ' + xlsName, 'success');
 };
 
@@ -10856,7 +10894,7 @@ window.exportAllOrdersExcel = function() {
     ]);
   });
   const ws = XLSX.utils.aoa_to_sheet(summary);
-  ws['!cols'] = [{ wch: 8 }, { wch: 12 }, { wch: 32 }, { wch: 10 }, { wch: 8 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 30 }, { wch: 70 }];
+  ws['!cols'] = autoFitCols(summary, 45);
   ws['!rtl'] = true;
   XLSX.utils.book_append_sheet(wb, ws, 'الأوامر');
   const consRows = [['رقم الأمر', 'التاريخ', 'الريسيبي', 'الكمية المعلنة', 'المكوّن (من التركيبة)', 'النسبة %', 'الكمية (كجم)', 'الموضوع فعليًا في الكونش']];
@@ -10876,7 +10914,7 @@ window.exportAllOrdersExcel = function() {
   ws2['!freeze'] = { xSplit: 0, ySplit: 1 };
   ws2['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: consRows.length - 1, c: 7 } }) };
   XLSX.utils.book_append_sheet(wb, ws2, 'مكونات الأوامر (بدون تفكيك)');
-  XLSX.writeFile(wb, `كل_أوامر_الإنتاج_${new Date().toISOString().slice(0,10)}.xlsx`);
+  writeA4Workbook(wb, `كل_أوامر_الإنتاج_${new Date().toISOString().slice(0,10)}.xlsx`, {landscape:true});
   toast(`✅ تم تصدير ${STATE.orders.orders.length} أمر بمكوّنات التركيبة المباشرة`, 'success');
 };
 
@@ -11451,7 +11489,7 @@ window.exportInventoryExcel = function() {
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: 6 } }) };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'المخزون الحالي');
-  XLSX.writeFile(wb, `المخزون_الحالي_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  writeA4Workbook(wb, `المخزون_الحالي_${new Date().toISOString().slice(0, 10)}.xlsx`);
   toast('✅ تم تصدير المخزون Excel', 'success');
 };
 window.exportInventoryPDF = function() {
@@ -11478,7 +11516,7 @@ window.exportBatchesExcel = function() {
   ws2['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
   ws2['!rtl'] = true; ws2['!freeze'] = { xSplit: 0, ySplit: 1 };
   XLSX.utils.book_append_sheet(wb, ws2, 'تفاصيل خامات التشغيلات');
-  XLSX.writeFile(wb, `التشغيلات_المنفذة_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  writeA4Workbook(wb, `التشغيلات_المنفذة_${new Date().toISOString().slice(0, 10)}.xlsx`);
   toast('✅ تم تصدير التشغيلات Excel', 'success');
 };
 window.exportBatchesPDF = function() {
@@ -11822,7 +11860,7 @@ function exportErrorsExcel() {
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'سجل الأخطاء');
-  XLSX.writeFile(wb, `errors_${_todayStr()}.xlsx`);
+  writeA4Workbook(wb, `errors_${_todayStr()}.xlsx`);
   toast('✅ تم التصدير', 'success');
 }
 
@@ -12974,7 +13012,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-23d';
+  const APP_BUILD = '2026-12-23f';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -12991,7 +13029,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21l'; b.title = 'النسخة 2026-12-23d — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v21n'; b.title = 'النسخة 2026-12-23f — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
