@@ -33,6 +33,7 @@
 <!-- 📊 مكتبات التصدير: PDF + Excel — محلية مع بديل أونلاين تلقائي لو الملف ناقص -->
 <!-- PDF + Excel: deferred لتسريع فتح البرنامج (بتتحمّل قبل أول استخدام) -->
 <script defer src="vendor/html2pdf.bundle.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';document.head.appendChild(s);"></script>
+<script defer src="vendor/exceljs.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';document.head.appendChild(s);"></script>
 <script defer src="vendor/xlsx.full.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
 <style>
 /* ============== THEME VARIABLES ============== */
@@ -2286,7 +2287,7 @@ header .stat-pill{display:none!important}
 #printOverlay.po-e .wk .step.roast .no{background:repeating-linear-gradient(135deg,#7F1D2D 0 7px,#B23A4E 7px 14px)!important}
 #printOverlay.po-e .wk .qty{border-color:#7F1D2D!important;border-radius:6px!important;background:#FFF4EC!important}
 #printOverlay.po-e .wk .total1{border:2px dashed #7F1D2D!important;background:#FFF4EC!important;border-radius:6px!important}
-@media print{#printOverlay.po-e .eng-sheet,#printOverlay.po-e .wk.sheet{max-width:130mm!important}#printOverlay.po-d .eng-sheet{font-size:12px!important}#printOverlay.po-d .eng-sheet table.ps-tbl{table-layout:fixed!important}}
+@media print{#printOverlay.po-e .eng-sheet,#printOverlay.po-e .wk.sheet{max-width:198mm!important;width:198mm!important}#printOverlay.po-d .eng-sheet{font-size:12px!important}#printOverlay.po-d .eng-sheet table.ps-tbl{table-layout:fixed!important}#printOverlay,#printOverlay *{letter-spacing:0!important;word-spacing:0!important;}}
 </style>
 <style id="mMobileCss">
 /* ===== MOBILE APP LAYER (v10) — واجهة موبايل حقيقية + تنقل سفلي + قائمة كل الأدوات ===== */
@@ -3441,10 +3442,31 @@ function applySubs(r, subs) {
   delete c.ings;
   return c;
 }
+function applyOrderOverrides(r, o) {
+  if (!r || !o || !o.actualOverrides || typeof o.actualOverrides !== 'object') return r;
+  const ov = o.actualOverrides;
+  const qty = Number(o.quantity) || 0;
+  if (qty <= 0 || !Object.keys(ov).length) return r;
+  const baseList = (r.ings || r.ingredients || []).map(i => Object.assign({}, i));
+  const list = baseList.map(i => {
+    const nm = String(i.name || i.n || '').trim();
+    if (Object.prototype.hasOwnProperty.call(ov, nm)) {
+      const actualKg = Number(ov[nm]);
+      const stdKg = (Number(i.percentage ?? i.pct) || 0) / 100 * qty;
+      return Object.assign({}, i, {
+        percentage: +(actualKg / qty * 100).toFixed(4),
+        _overrideStdKg: stdKg,
+        _overrideActualKg: actualKg
+      });
+    }
+    return i;
+  });
+  return Object.assign({}, r, { ingredients: list });
+}
 function orderRecipe(o) {
   if (!o) return null;
   const r = STATE.recipes.recipes.find(x => x.id === o.recipe_id);
-  return r ? applySubs(r, o.subs) : null;
+  return r ? applyOrderOverrides(applySubs(r, o.subs), o) : null;
 }
 // الخامة اللي المكوّن بيسحب منها (مع قاعدة الستيفيا للسبريد)
 function ingredientMaterial(r, ing) {
@@ -3484,7 +3506,7 @@ function orderShortages(order) {
 // حساب استهلاك أمر إنتاج واحد للخامات (مع تطبيق قواعد التصنيع)
 function calcOrderConsumption(order, _seen) {
   const _isTop = !_seen;
-  const r = applySubs(STATE.recipes.recipes.find(x => x.id === order.recipe_id), order.subs);
+  const r = applyOrderOverrides(applySubs(STATE.recipes.recipes.find(x => x.id === order.recipe_id), order.subs), order);
   if (!r) return {};
   const qty = Number(order.quantity) || 0;
   if (qty <= 0) return {};
@@ -4090,12 +4112,25 @@ function migrateBaseQtyRecipes(){
     // مطابقة أوامر ديسمبر 2026 مع ملف الإكسيل (مرة واحدة فقط دون المساس بالريسيبي القياسية)
     if(!localStorage.getItem('ganachti_dec2026_excel_sync_v2')){
       const _nonDec = ((STATE.orders&&STATE.orders.orders)||[]).filter(o=>!String(o&&o.date||'').startsWith('2026-12'));
-      const _decSync = [{"id": "ord_20261202092537229780", "number": 56, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0049", "recipe_name": "شوكولاته ابيض استيفيا", "code": "R049", "quantity": 150, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-001", "batch": "B043", "exp": "2027-12-02", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "أُضيف فعليًا: بولي ديكستروز 8 كجم + ستيفيا بليند 7 كجم + سكر إريثريتول 7.5 كجم + ليثيسين صويا 0.75 كجم + سكرالوز 0.015 كجم + ملح 0.15 كجم، بدل PGPR المذكور في التركيبة. الباقي (بديل زبدة 39 + زيت جوز هند 13.5 + لبن 67.5 + شرش 7.5) مطابق. (السبب: نقص كمية الإريثريتول في المخزن — حوالي 4 كجم فقط — فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-02T09:25:37.230Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026120200069123456", "number": 69, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 60, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-002", "batch": "B051", "exp": "2027-12-02", "notes": "تركيبة الحلاوة السادة (1 من 3 — الأولى): 60 كجم أساس (الفعلي 61.320 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-02T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261206113238065384", "number": 57, "date": "2026-12-06", "molding_date": "2026-12-06", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0043", "recipe_name": "شوكولاته حساسيه ساده ستيفيا", "code": "R043", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261206-001", "batch": "B044", "exp": "2027-12-06", "notes": "خامات مطابقة لريسيبي شوكولاته حساسيه ساده ستيفيا.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "نقّص الإريثريتول 4 كجم وعوّضها: بولي ديكستروز 4 كجم + ستيفيا بليند 3 كجم + ليثيسين صويا 0.25 كجم + سكرالوز 0.005 كجم + ملح 0.5 كجم. (السبب: نقص كمية الإريثريتول في المخزن، فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-06T11:32:38.066Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121308260878470", "number": 58, "date": "2026-12-13", "molding_date": "2026-12-13", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0002", "recipe_name": "سبريد دارك ساده", "code": "R002", "quantity": 30, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261213-001", "batch": "B045", "exp": "2027-12-13", "notes": "خامات مطابقة لنسب ريسيبي سبريد دارك ساده.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-13T08:26:08.784Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214132508770876", "number": 59, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0006", "recipe_name": "سبريد ساده حساسيه سكر عادي", "code": "R006", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-001", "batch": "B046", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T13:25:08.783Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214202822929999", "number": 60, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0056", "recipe_name": "سبريد غزه حساسيه ساده ستيفيا", "code": "R056", "quantity": 800, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-002", "batch": "B047", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:28:22.943Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214204944288882", "number": 61, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0032", "recipe_name": "قهوه تركي بيور", "code": "R032", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-003", "batch": "B048", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:49:44.289Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214213644672821", "number": 62, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0062", "recipe_name": "مربى فراولة (ستيفيا/بدون سكر مضاف)", "code": "R062", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-004", "batch": "B049", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T21:36:44.673Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121500070123456", "number": 70, "date": "2026-12-15", "molding_date": "2026-12-15", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261215-001", "batch": "B052", "exp": "2027-12-15", "notes": "تركيبة الحلاوة السادة (2 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-15T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261216122244146874", "number": 65, "date": "2026-12-16", "molding_date": "2026-12-16", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0001", "recipe_name": "سبريد دارك بندق", "code": "R001", "quantity": 30, "unit": "كجم", "operator": "م.آيه", "qa_operator": "", "status": "منجز", "lot": "L261216-002", "batch": "B052", "exp": "2027-12-16", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-16T12:22:44.146Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261218214854196676", "number": 66, "date": "2026-12-18", "molding_date": "2026-12-18", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0060", "recipe_name": "حلاوة طحينية اسبريد بالسوداني", "code": "R060", "quantity": 20, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261218-001", "batch": "B053", "exp": "2027-12-18", "notes": "كمية الأساس 20 كجم حلاوة + 2 كجم فول سوداني (10%) = 22.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-18T21:48:54.197Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261220084317041845", "number": 68, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0061", "recipe_name": "حلاوة طحينية اسبريد بالشوكولاتة", "code": "R061", "quantity": 20.354, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261220-001", "batch": "B054", "exp": "2027-12-20", "notes": "كمية الأساس 20.354 كجم حلاوة + 6% إسباني + 7% هولندي = 23.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T08:43:17.043Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122000071123456", "number": 71, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261220-002", "batch": "B053", "exp": "2027-12-20", "notes": "تركيبة الحلاوة السادة (3 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122100072", "number": 72, "date": "2026-12-21", "molding_date": "2026-12-21", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0074", "recipe_name": "اسبريد دارك قهوة تركي — حديثة", "code": "R074", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "تركيبة جديدة", "lot": "—", "batch": "—", "exp": "—", "notes": "أُضيفت من ملف تركيبة اسبريد دارك قهوة تركي (2026-12-21)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-21T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122200074", "number": 74, "date": "2026-12-22", "molding_date": "2026-12-22", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0007", "recipe_name": "سبريد بندق حساسيه ستيفيا", "code": "R007", "quantity": 50, "unit": "كجم", "operator": "ايه", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261222-001", "batch": "B057", "exp": "2027-12-22", "notes": "رقم الأمر في صورة التطبيق الأصلية: #71 | 142 برطمان × 350 جم | الفعلي 50.555 كجم", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-22T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122300073", "number": 73, "date": "2026-12-23", "molding_date": "2026-12-23", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0058", "recipe_name": "حلاوة طحينية اسبريد بالبندق", "code": "R058", "quantity": 40, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261223-001", "batch": "B059", "exp": "2027-12-23", "notes": "كمية الأساس 40 كجم حلاوة + 4 كجم بندق (3 كجم مجروش + 1 كجم نخالة) = 44.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-23T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}];
+      const _decSync = [{"id": "ord_20261202092537229780", "number": 56, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0049", "recipe_name": "شوكولاته ابيض استيفيا", "code": "R049", "quantity": 150, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-001", "batch": "B043", "exp": "2027-12-02", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "أُضيف فعليًا: بولي ديكستروز 8 كجم + ستيفيا بليند 7 كجم + سكر إريثريتول 7.5 كجم + ليثيسين صويا 0.75 كجم + سكرالوز 0.015 كجم + ملح 0.15 كجم، بدل PGPR المذكور في التركيبة. الباقي (بديل زبدة 39 + زيت جوز هند 13.5 + لبن 67.5 + شرش 7.5) مطابق. (السبب: نقص كمية الإريثريتول في المخزن — حوالي 4 كجم فقط — فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-02T09:25:37.230Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026120200069123456", "number": 69, "date": "2026-12-02", "molding_date": "2026-12-02", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 60, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261202-002", "batch": "B051", "exp": "2027-12-02", "notes": "تركيبة الحلاوة السادة (1 من 3 — الأولى): 60 كجم أساس (الفعلي 61.320 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-02T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261206113238065384", "number": 57, "date": "2026-12-06", "molding_date": "2026-12-06", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0043", "recipe_name": "شوكولاته حساسيه ساده ستيفيا", "code": "R043", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261206-001", "batch": "B044", "exp": "2027-12-06", "notes": "خامات مطابقة لريسيبي شوكولاته حساسيه ساده ستيفيا.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "نقّص الإريثريتول 4 كجم وعوّضها: بولي ديكستروز 4 كجم + ستيفيا بليند 3 كجم + ليثيسين صويا 0.25 كجم + سكرالوز 0.005 كجم + ملح 0.5 كجم. (السبب: نقص كمية الإريثريتول في المخزن، فتم الاستكمال ببولي ديكستروز وستيفيا بليند لمعادلة كمية المواد الصلبة في التركيبة)", "created_at": "2026-12-06T11:32:38.066Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121308260878470", "number": 58, "date": "2026-12-13", "molding_date": "2026-12-13", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0002", "recipe_name": "سبريد دارك ساده", "code": "R002", "quantity": 30, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261213-001", "batch": "B045", "exp": "2027-12-13", "notes": "خامات مطابقة لنسب ريسيبي سبريد دارك ساده.", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-13T08:26:08.784Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214132508770876", "number": 59, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0006", "recipe_name": "سبريد ساده حساسيه سكر عادي", "code": "R006", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-001", "batch": "B046", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T13:25:08.783Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214202822929999", "number": 60, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0056", "recipe_name": "سبريد غزه حساسيه ساده ستيفيا", "code": "R056", "quantity": 800, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-002", "batch": "B047", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:28:22.943Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214204944288882", "number": 61, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0032", "recipe_name": "قهوه تركي بيور", "code": "R032", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-003", "batch": "B048", "exp": "2027-12-14", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T20:49:44.289Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261214213644672821", "number": 62, "date": "2026-12-14", "molding_date": "2026-12-14", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0062", "recipe_name": "مربى فراولة (ستيفيا/بدون سكر مضاف)", "code": "R062", "quantity": 60.444, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261214-004", "batch": "B049", "exp": "2027-12-14", "notes": "نظام الأساس: 60.444 كجم فراولة (100%) + إضافات 32.3503% = 79.998 كجم مربى (≈80 كجم)؛ الإيزومالت الفعلي 3.022 كجم مطابق للريسيبي؛ انتي فومنج 0.181 جم (3 جم/طن فاكهة = 3 ppm).", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-14T21:36:44.673Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026121500070123456", "number": 70, "date": "2026-12-15", "molding_date": "2026-12-15", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261215-001", "batch": "B052", "exp": "2027-12-15", "notes": "تركيبة الحلاوة السادة (2 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-15T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261216122244146874", "number": 65, "date": "2026-12-16", "molding_date": "2026-12-16", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0001", "recipe_name": "سبريد دارك بندق", "code": "R001", "quantity": 30, "unit": "كجم", "operator": "م.آيه", "qa_operator": "", "status": "منجز", "lot": "L261216-002", "batch": "B052", "exp": "2027-12-16", "notes": "", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-16T12:22:44.146Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261218214854196676", "number": 66, "date": "2026-12-18", "molding_date": "2026-12-18", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0060", "recipe_name": "حلاوة طحينية اسبريد بالسوداني", "code": "R060", "quantity": 20, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261218-001", "batch": "B053", "exp": "2027-12-18", "notes": "كمية الأساس 20 كجم حلاوة + 2 كجم فول سوداني (10%) = 22.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-18T21:48:54.197Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_20261220084317041845", "number": 68, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0061", "recipe_name": "حلاوة طحينية اسبريد بالشوكولاتة", "code": "R061", "quantity": 20.354, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261220-001", "batch": "B054", "exp": "2027-12-20", "notes": "كمية الأساس 20.354 كجم حلاوة + 6% إسباني + 7% هولندي = 23.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T08:43:17.043Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122000071123456", "number": 71, "date": "2026-12-20", "molding_date": "2026-12-20", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0057", "recipe_name": "حلاوة طحينية اسبريد سادة", "code": "R057", "quantity": 80, "unit": "كجم", "operator": "", "qa_operator": "", "status": "منجز", "lot": "L261220-002", "batch": "B053", "exp": "2027-12-20", "notes": "تركيبة الحلاوة السادة (3 من 3): كمية الأساس 80 كجم (الفعلي 81.760 كجم)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-20T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122100072", "number": 72, "date": "2026-12-21", "molding_date": "2026-12-21", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0074", "recipe_name": "اسبريد دارك قهوة تركي — حديثة", "code": "R074", "quantity": 13, "unit": "كجم", "operator": "", "qa_operator": "", "status": "تركيبة جديدة", "lot": "—", "batch": "—", "exp": "—", "notes": "أُضيفت من ملف تركيبة اسبريد دارك قهوة تركي (2026-12-21)", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-21T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122200074", "number": 74, "date": "2026-12-22", "molding_date": "2026-12-22", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0007", "recipe_name": "سبريد بندق حساسيه ستيفيا", "code": "R007", "quantity": 50, "unit": "كجم", "operator": "ايه", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261222-001", "batch": "B057", "exp": "2027-12-22", "notes": "رقم الأمر في صورة التطبيق الأصلية: #71 | 142 برطمان × 350 جم | الفعلي 50.555 كجم", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-22T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}, {"id": "ord_2026122300073", "number": 73, "date": "2026-12-23", "molding_date": "2026-12-23", "conching_date": "", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0058", "recipe_name": "حلاوة طحينية اسبريد بالبندق", "code": "R058", "quantity": 40, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261223-001", "batch": "B059", "exp": "2027-12-23", "notes": "كمية الأساس 40 كجم حلاوة + 4 كجم بندق (3 كجم مجروش + 1 كجم نخالة) = 44.000 كجم إجمالي فعلي", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "konshActual": "", "created_at": "2026-12-23T10:00:00.000Z", "updated_at": "2026-12-23T11:00:00.000Z"}];
       // دمج آمن: لا نكتب فوق أوامر موجودة (ملف orders.json / مزامنة Drive هو المصدر)
       const _existing = new Set(STATE.orders.orders.map(o=>Number(o&&o.number)));
       _decSync.forEach(o=>{ if(!_existing.has(Number(o.number))) STATE.orders.orders.push(o); });
       STATE.orders.next_number = Math.max(75, Number(STATE.orders.next_number)||75);
       localStorage.setItem('ganachti_dec2026_excel_sync_v2', '2026-12-23T11:00:00.000Z');
+    }
+    if(!localStorage.getItem('ganachti_dec2026_sync_v3_ord75')){
+      const _o75 = {"id": "ord_2026122600075", "number": 75, "date": "2026-12-26", "molding_date": "2026-12-26", "conching_date": "2026-12-26", "start_time": "", "end_time": "", "duration": "", "recipe_id": "rec_0002", "recipe_name": "سبريد دارك ساده", "code": "R002", "quantity": 50, "unit": "كجم", "operator": "", "qa_operator": "", "status": "قيد التنفيذ", "lot": "L261226-001", "batch": "B060", "exp": "2027-12-26", "notes": "أمر إنتاج للإدارة (تشغيلة طارئة — لا يؤثر على ريسيبي R002 القياسي): المتاح في المخزن 1 كجم كاكاو هولندي فقط (بدل 11 كجم)، فتم تعويض النقص (+10 كجم) بكاكاو إسباني ليصبح الفعلي: 1 كجم كاكاو هولندي + 15 كجم كاكاو إسباني (إجمالي الكاكاو 16 كجم = 32%).", "actualOverrides": {"كاكاو هولندي": 1, "كاكاو اسباني": 15}, "konshActual": "تعديل فعلي طارئ لعدم توفر الهولندي بالمخزن (لا يغيّر الريسيبي): كاكاو هولندي 1.000 كجم (بدل 11.000 كجم) + كاكاو اسباني 15.000 كجم (5.000 أساسي + 10.000 تعويض) — باقي المكونات مطابقة لـ R002 (زيت جوز هند 9 كجم + زيت سبريد 6.5 كجم + شورتنج 2.5 كجم + بولي ديكستروز 3.5 كجم + إريثريتول 12.5 كجم).", "prod_maker": "", "prod_pourer": "", "prod_weigher": "", "prod_wiper": "", "prod_top_labeler": "", "prod_side_labeler": "", "prod_reviewer": "", "subs": {}, "created_at": "2026-12-26T03:55:00.000Z", "updated_at": "2026-12-26T03:55:00.000Z"};
+      const _ords = (STATE.orders && STATE.orders.orders) || [];
+      const _i75 = _ords.findIndex(x => x && Number(x.number) === 75);
+      if (_i75 >= 0) _ords[_i75] = _o75; else _ords.push(_o75);
+      STATE.orders.next_number = Math.max(76, Number(STATE.orders.next_number) || 76);
+      const _r69 = {"id": "rec_0069", "code": "R069", "name": "مربى فراولة (ستيفيا بيور)", "unit": "كجم", "type": "أساسي", "category": "مربى", "ingredients": [{"name": "فراولة", "cat": "فواكه", "percentage": 100.0}, {"name": "ايزومالت", "cat": "محليات", "percentage": 5.0}, {"name": "بولي (بولي ديكستروز)", "cat": "ألياف", "percentage": 25.0}, {"name": "بكتين", "cat": "إضافات", "percentage": 1.5}, {"name": "ستيفيا بيور", "cat": "محليات", "percentage": 0.125}, {"name": "حمض ستريك", "cat": "إضافات", "percentage": 0.75}, {"name": "سوربات بوتاسيوم", "cat": "إضافات", "percentage": 0.05}, {"name": "انتي فومنج", "cat": "إضافات", "percentage": 0.0003}], "notes": "نسخة موازية بالستيفيا بيور من R062 (نظام الأساس 100% فاكهة): استبدال 0.05% سكرالوز بـ 0.125% ستيفيا بيور (ضعف ونصف). مربى فراولة بالستيفيا/سكرالوز — نظام الأساس (qtyMode: base): كمية الأمر = وزن الفراولة (100% أساس)، وكل الإضافات تُحسب على وزن الفراولة وتُضاف فوق الأساس (إجمالي 132.3503% ≈ 79.998 كجم مربى لكل 60.444 كجم فراولة). النسب من الأساس: إيزومالت 5% (بعد 90°م)؛ بولي ديكستروز 25% (بالتدريج قبل 90°م)؛ بكتين 15 جم/كجم فاكهة = 1.5% (بعد 90°م)؛ مستخلص سكرالوز 0.5 جم/كجم = 0.05%؛ حمض ستريك 0.5 جم لكل 1 جم بكتين = 7.5 جم/كجم = 0.75% (محلول 50:50 ماء)؛ سوربات بوتاسيوم 0.5 جم/كجم = 0.05% (محلول 50:50 ماء)؛ انتي فومنج 0.003 جم/كجم = 3 جم/طن = 0.0003% (E900، السقف القانوني 10 ppm؛ 0.181 جم لـ 60.444 كجم). تُصب ساخنة في برطمانات زجاج (هدف pH ~3.2–3.5). بدون ليثيسين/هيمونة/أويل بيندر/PGPR.", "created_at": "2026-12-14T11:54:26.000Z", "updated_at": "2026-12-26T03:55:00.000Z", "qualityChecks": [], "productionSteps": [], "sweet": "", "sweetPct": 0, "coconut": 0, "spreadOil": 0, "olein": 0, "cbutter": 0, "cbutterType": "بديل زبدة كاكاو", "coconutChoc": 0, "usesCocoamas": false, "cocoamasPct": 0, "qtyMode": "base", "baseIngredient": "فراولة", "variantOf": "R062", "sweetenerVariant": "stevia_pure", "skipAutoSucralose": true};
+      if (_r69 && _r69.code) {
+        const _ir69 = recs.findIndex(x => x && x.code === 'R069');
+        if (_ir69 >= 0) recs[_ir69] = _r69; else recs.push(_r69);
+      }
+      localStorage.setItem('ganachti_dec2026_sync_v3_ord75', '2026-12-26T03:55:00.000Z');
     }
   } catch(e){ console.warn('migrateBaseQtyRecipes', e); }
 }
@@ -5492,67 +5527,189 @@ function renderDailyViewer() {
 
 function styleSheetA4(ws, opts){
   opts = opts || {};
-  ws['!margins'] = {left:0.3,right:0.3,top:0.5,bottom:0.5,header:0.2,footer:0.2};
-  ws['!pageSetup'] = {orientation: opts.landscape ? 'landscape' : 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: opts.fitToHeight || 0, scale: undefined};
-  ws['!sheetViews'] = ws['!sheetViews'] || [{rightToLeft:true}];
-  if(ws['!sheetViews'][0]) ws['!sheetViews'][0].rightToLeft = true;
-  // freeze header row
-  if(!ws['!freeze']) ws['!freeze'] = {xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft',state:'frozen'};
+  const ref = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s:{r:0,c:0}, e:{r:0,c:0} };
+  const rowCnt = ref.e.r - ref.s.r + 1;
+  const colCnt = ref.e.c - ref.s.c + 1;
+  if (!ws['!cols'] || ws['!cols'].length < colCnt) {
+    const existing = ws['!cols'] || [];
+    const autoCols = [];
+    for (let c = ref.s.c; c <= ref.e.c; c++) {
+      let w = (existing[c] && existing[c].wch) ? existing[c].wch : 10;
+      for (let r = ref.s.r; r <= Math.min(ref.e.r, ref.s.r + 120); r++) {
+        const cell = ws[XLSX.utils.encode_cell({r, c})];
+        if (!cell || cell.v == null) continue;
+        const txt = String(cell.v);
+        const maxLine = txt.split(/\r?\n/).reduce((m, s) => Math.max(m, s.length), 0);
+        w = Math.max(w, Math.min(48, Math.ceil(maxLine * 1.18 + 3)));
+      }
+      autoCols.push({ wch: w });
+    }
+    ws['!cols'] = autoCols;
+  }
+  const singlePage = (opts.fitToHeight !== undefined) ? opts.fitToHeight : (rowCnt <= 44 ? 1 : 0);
+  const autoLand = (opts.landscape !== undefined) ? opts.landscape : (colCnt >= 8);
+  ws['!margins'] = { left:0.25, right:0.25, top:0.35, bottom:0.35, header:0.15, footer:0.15 };
+  ws['!pageSetup'] = { orientation: autoLand ? 'landscape' : 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: singlePage };
+  ws['!sheetViews'] = ws['!sheetViews'] || [{ rightToLeft:true }];
+  if (ws['!sheetViews'][0]) ws['!sheetViews'][0].rightToLeft = true;
+  if (!ws['!freeze']) ws['!freeze'] = { xSplit:0, ySplit:1, topLeftCell:'A2', activePane:'bottomLeft', state:'frozen' };
   return ws;
 }
 function setCols(ws, widths){ ws['!cols'] = widths.map(w=>({wch:w})); return ws; }
 function autoFitCols(aoa, maxW){
-  maxW = maxW || 42;
-  const cols=[]; (aoa||[]).forEach(row=>{ (row||[]).forEach((v,i)=>{ const len = String(v==null?'':v).length; const w = Math.min(maxW, Math.max(cols[i]||8, Math.min(30, len*1.1+2))); cols[i]=Math.max(cols[i]||8,w); }); });
+  maxW = maxW || 46;
+  const cols=[]; (aoa||[]).forEach(row=>{ (row||[]).forEach((v,i)=>{ const len = String(v==null?'':v).length; const w = Math.min(maxW, Math.max(cols[i]||10, Math.min(36, len*1.15+3))); cols[i]=Math.max(cols[i]||10,w); }); });
   return cols.map(w=>({wch:Math.ceil(w)}));
 }
 function writeA4Workbook(wb, filename, opts){
   (wb.SheetNames||[]).forEach(n=>{ const ws=wb.Sheets[n]; if(ws) styleSheetA4(ws, opts); });
   XLSX.writeFile(wb, filename);
 }
-function exportFinishedExcel() {
-  if (typeof XLSX === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
+/* ===== طبقة Excel احترافية (ExcelJS) — نفس تنسيق شيت إنتاج ديسمبر =====
+   عنوان بني #2C1200 + هيدر أزرق #1F4E78 + صفوف متبادلة + إجمالي بينك + خانة الكونش الصفرا */
+const DEC_XL = { title:'2C1200', head:'1F4E78', band:'EAF2F8', total:'FFE3E9', actual:'FEF3C7', soft:'FBF7F0', border:'B9AFA6' };
+function decThinBorder(){ const c={style:'thin',color:{argb:'FF'+DEC_XL.border}}; return {top:c,left:c,bottom:c,right:c}; }
+function decAutoWidths(aoa, cap){
+  cap = cap || 52; const cols=[];
+  (aoa||[]).forEach(row=>{ (row||[]).forEach((v,i)=>{ const len=String(v==null?'':v).length; cols[i]=Math.max(cols[i]||9, Math.min(cap, Math.ceil(len*1.08)+3)); }); });
+  return cols.length ? cols : [12];
+}
+function decTruncSheetName(raw, fallback){
+  return String(raw||fallback||'شيت').replace(/[\\/?*\[\]:]/g,' ').replace(/\s+/g,' ').trim().slice(0,31) || (fallback||'شيت');
+}
+function decSheet(wb, sheetName, opt){
+  opt = opt || {};
+  const headers = opt.headers || [];
+  const rows = opt.rows || [];
+  const ncols = Math.max(headers.length, opt.widths ? opt.widths.length : 0, 1);
+  const widths = opt.widths || decAutoWidths([headers].concat(rows));
+  const ws = wb.addWorksheet(decTruncSheetName(sheetName, 'شيت'));
+  ws.columns = Array.from({length:ncols}, (_,i)=>({ width: widths[i] || 12 }));
+  const border = decThinBorder();
+  let r = 1;
+  const totalW = widths.reduce((a,b)=>a+(Number(b)||10),0);
+  const estH = (txt, base) => { const lines = Math.max(1, Math.ceil(String(txt||'').length / Math.max(20, totalW*0.92))); return Math.max(base||15, lines*14+4); };
+  if (opt.title) {
+    ws.mergeCells(r,1,r,ncols);
+    const c = ws.getCell(r,1); c.value = opt.title;
+    c.font = { name:'Calibri', size:12, bold:true, color:{argb:'FFFFFFFF'} };
+    c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.title} };
+    c.alignment = { horizontal:'right', vertical:'middle', wrapText:true };
+    c.border = border;
+    ws.getRow(r).height = 24; r++;
+  }
+  if (opt.subtitle) {
+    ws.mergeCells(r,1,r,ncols);
+    const c = ws.getCell(r,1); c.value = opt.subtitle;
+    c.font = { name:'Calibri', size:11, color:{argb:'FF17110D'} };
+    c.alignment = { horizontal:'right', vertical:'center', wrapText:true };
+    ws.getRow(r).height = estH(opt.subtitle, 17); r++;
+  }
+  if (opt.title || opt.subtitle) { ws.getRow(r).height = 6; r++; }
+  const headerRow = r;
+  headers.forEach((h,i)=>{
+    const c = ws.getCell(headerRow, i+1); c.value = h;
+    c.font = { name:'Calibri', size:10, bold:true, color:{argb:'FFFFFFFF'} };
+    c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.head} };
+    c.alignment = { horizontal:'center', vertical:'center', wrapText:true };
+    c.border = border;
+  });
+  ws.getRow(headerRow).height = 30;
+  const actualCols = new Set(opt.actualCols || []);
+  rows.forEach((row, idx)=>{
+    const rr = headerRow + 1 + idx;
+    const isTotal = opt.totalLastRow && idx === rows.length - 1;
+    for (let ci=0; ci<ncols; ci++){
+      const c = ws.getCell(rr, ci+1);
+      const v = row[ci];
+      c.value = (v === undefined ? null : v);
+      c.font = { name:'Calibri', size:11, bold: !!isTotal, color:{argb:'FF17110D'} };
+      let fill = null;
+      if (isTotal) fill = DEC_XL.total;
+      else if (actualCols.has(ci)) fill = DEC_XL.actual;
+      else if (idx % 2 === 1) fill = DEC_XL.band;
+      if (fill) c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+fill} };
+      c.alignment = { vertical:'center', wrapText:true, horizontal: (ci===0 || typeof v==='number') ? 'center' : 'right' };
+      c.border = border;
+    }
+    const maxLen = Math.max(...row.map(v=>String(v==null?'':v).length), 0);
+    ws.getRow(rr).height = maxLen > (widths[1]||30)*1.6 ? 30 : 16.5;
+  });
+  let endRow = headerRow + rows.length;
+  if (opt.notes && opt.notes.length) {
+    r = endRow + 2;
+    opt.notes.forEach(nt=>{
+      const lc = ws.getCell(r,1); lc.value = nt.label;
+      lc.font = { name:'Calibri', size:11, bold:true, color:{argb:'FF17110D'} };
+      lc.alignment = { horizontal:'right', vertical:'center', wrapText:true };
+      lc.border = border;
+      if (nt.actual) lc.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.actual} };
+      else lc.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.soft} };
+      if (ncols > 1) ws.mergeCells(r,2,r,ncols);
+      const vc = ws.getCell(r,2); vc.value = nt.value || '';
+      vc.font = { name:'Calibri', size:11, color:{argb:'FF17110D'} };
+      vc.alignment = { horizontal:'right', vertical:'center', wrapText:true };
+      vc.border = border;
+      if (nt.actual) vc.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.actual} };
+      ws.getRow(r).height = estH(nt.value, 17);
+      r++;
+    });
+    endRow = r - 1;
+  }
+  ws.views = [{ rightToLeft:true, state:'frozen', ySplit:headerRow, topLeftCell:'A'+(headerRow+1), activePane:'bottomLeft' }];
+  if (headers.length && rows.length) ws.autoFilter = { from:{row:headerRow,column:1}, to:{row:headerRow+rows.length,column:ncols} };
+  ws.pageSetup = { paperSize:9, orientation: opt.landscape ? 'landscape' : 'portrait', fitToPage:true, fitToWidth:1, fitToHeight:(opt.fitHeight!==undefined?opt.fitHeight:0) };
+  ws.pageSetUpPr = { fitToPage:true };
+  ws.pageMargins = { left:0.32, right:0.32, top:0.4, bottom:0.4, header:0.18, footer:0.18 };
+  if (opt.title) { try { ws.pageSetup.printTitlesRow = '1:'+headerRow; } catch(e){} }
+  try { ws.oddFooter.center.text = 'صفحة &P من &N'; ws.oddFooter.center.size = 9; ws.oddFooter.center.font = 'Calibri'; } catch(e){}
+  return ws;
+}
+async function decDownloadWorkbook(wb, filename){
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel (ExcelJS) غير محمّلة — تأكد من vendor/exceljs.min.js', 'danger'); return false; }
+  wb.creator = 'Ganachti Plus'; wb.created = new Date();
+  const buf = await wb.xlsx.writeBuffer();
+  triggerBlobDownload(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
+  return true;
+}
+
+async function exportFinishedExcel() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const items = (STATE.finished && STATE.finished.items) || [];
-  const rows = items.map(it => ({
-    'الموقع': it.location || '', 'التصنيف': it.category || '', 'الصنف': it.name || '',
-    'العبوه': it.pack || '', 'الباركود': it.barcode || '',
-    'التفاصيل': Array.isArray(it.sizes) ? it.sizes.map(s => (s.label || '') + ': ' + (s.net !== null && s.net !== undefined ? ('صافى ' + s.net + ' / عدد ' + s.qty) : s.qty)).join(' · ') : '',
-    'الصافى': it.net
-  }));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'المخزون التام');
-  writeA4Workbook(wb, 'finished_inventory.xlsx');
-  toast('تم تصدير المخزون التام (' + rows.length + ' صنف)', 'success');
+  if (!items.length) { toast('مفيش مخزون تام للتصدير', 'warning'); return; }
+  const headers = ['الموقع', 'التصنيف', 'الصنف', 'العبوه', 'الباركود', 'التفاصيل', 'الصافى'];
+  const rows = items.map(it => [
+    it.location || '', it.category || '', it.name || '', it.pack || '', it.barcode || '',
+    Array.isArray(it.sizes) ? it.sizes.map(x => (x.label || '') + ': ' + (x.net !== null && x.net !== undefined ? ('صافى ' + x.net + ' / عدد ' + x.qty) : x.qty)).join(' · ') : '',
+    (it.net === null || it.net === undefined || it.net === '') ? '' : Number(it.net)
+  ]);
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'المخزون التام', { headers, rows, widths:[18,16,34,14,16,42,11], landscape:true });
+  if (await decDownloadWorkbook(wb, 'finished_inventory.xlsx')) toast('تم تصدير المخزون التام (' + rows.length + ' صنف)', 'success');
 }
-function exportWipExcel() {
-  if (typeof XLSX === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
+async function exportWipExcel() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const items = (STATE.wip && STATE.wip.items) || [];
-  const rows = items.map(it => ({
-    'التصنيف': it.category || '', 'الصنف': it.name || '', 'العبوه': it.pack || '',
-    'العدد': it.count || 0, 'الكميه كجم': it.qty || 0, 'الصافى كجم': it.net || 0
-  }));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'الوسيط');
-  writeA4Workbook(wb, 'wip_inventory.xlsx');
-  toast('تم تصدير الوسيط (' + rows.length + ' صنف)', 'success');
+  if (!items.length) { toast('مفيش مخزون وسيط للتصدير', 'warning'); return; }
+  const headers = ['التصنيف', 'الصنف', 'العبوه', 'العدد', 'الكميه كجم', 'الصافى كجم'];
+  const rows = items.map(it => [it.category || '', it.name || '', it.pack || '', Number(it.count) || 0, Number(it.qty) || 0, Number(it.net) || 0]);
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'الوسيط', { headers, rows, widths:[22,36,16,10,13,13], landscape:true });
+  if (await decDownloadWorkbook(wb, 'wip_inventory.xlsx')) toast('تم تصدير الوسيط (' + rows.length + ' صنف)', 'success');
 }
-function exportSalesExcel() {
-  if (typeof XLSX === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
+async function exportSalesExcel() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const orders = (STATE.sales && STATE.sales.orders) || [];
+  const headers = ['العميل', 'الشهر', 'تاريخ الطلبيه', 'تاريخ التسليم', 'رقم الاذن', 'الصنف', 'العبوه', 'الباركود', 'العدد', 'ملاحظات'];
   const rows = [];
-  orders.forEach(o => (o.items || []).forEach(i => rows.push({
-    'العميل': o.client || '', 'الشهر': o.month || '', 'تاريخ الطلبيه': o.orderDate || '',
-    'تاريخ التسليم': o.shipDate || '', 'رقم الاذن': o.note || '',
-    'الصنف': i.name || '', 'العبوه': i.pack || '', 'الباركود': i.barcode || '', 'العدد': i.qty || 0,
-    'ملاحظات': i.note || ''
-  })));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'طلبات العملاء');
-  writeA4Workbook(wb, 'customer_orders.xlsx');
-  toast('تم تصدير طلبات العملاء (' + orders.length + ' طلبية · ' + rows.length + ' سطر)', 'success');
+  orders.forEach(o => (o.items || []).forEach(i => rows.push([
+    o.client || '', o.month || '', o.orderDate || '', o.shipDate || '', o.note || '',
+    i.name || '', i.pack || '', i.barcode || '', Number(i.qty) || 0, i.note || ''
+  ])));
+  if (!rows.length) { toast('مفيش طلبيات للتصدير', 'warning'); return; }
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'طلبات العملاء', { headers, rows, widths:decAutoWidths([headers].concat(rows), 40), landscape:true });
+  if (await decDownloadWorkbook(wb, 'customer_orders.xlsx')) toast('تم تصدير طلبات العملاء (' + orders.length + ' طلبية · ' + rows.length + ' سطر)', 'success');
 }
 
 // نموذج تعديل الجرد - يفتح modal لتعديل الكميات الأولية
@@ -6408,16 +6565,14 @@ async function importInventoryFromExcel(file) {
 }
 $('#invExcelBtn')?.addEventListener('click', () => $('#invExcelFile')?.click());
 $('#invExcelFile')?.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) importInventoryFromExcel(f); e.target.value = ''; });
-$('#invExcelTplBtn')?.addEventListener('click', () => {
+$('#invExcelTplBtn')?.addEventListener('click', async () => {
   try {
-    const cur = ((STATE.inventory && STATE.inventory.materials) || []).slice(0, 8).map(m => [m.name, m.initial, m.unit || 'كجم', Number(m.price) || 0, m.note || '']);
-    const rows = [['الخامة', 'الكمية في المخزن', 'الوحدة', 'سعر الوحدة', 'ملاحظة'], ['رز', 100, 'كجم', 35, 'امسح المثال وحط خاماتك'], ['كاكاو اسباني', 50, 'كجم', 180, ''], ...cur];
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{ wch: 30 }, { wch: 18 }, { wch: 10 }, { wch: 13 }, { wch: 32 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'الجرد');
-    writeA4Workbook(wb, 'قالب_جرد_المخزون.xlsx');
-    toast('⬇️ تم تنزيل قالب الجرد', 'success');
+    const cur = ((STATE.inventory && STATE.inventory.materials) || []).slice(0, 8).map(m => [m.name, Number(m.initial) || 0, m.unit || 'كجم', Number(m.price) || 0, m.note || '']);
+    const headers = ['الخامة', 'الكمية في المخزن', 'الوحدة', 'سعر الوحدة', 'ملاحظة'];
+    const rows = [['رز', 100, 'كجم', 35, 'امسح المثال وحط خاماتك'], ['كاكاو اسباني', 50, 'كجم', 180, ''], ...cur];
+    const wb = new ExcelJS.Workbook();
+    decSheet(wb, 'الجرد', { headers, rows, widths:[30,18,10,13,32] });
+    if (await decDownloadWorkbook(wb, 'قالب_جرد_المخزون.xlsx')) toast('⬇️ تم تنزيل قالب الجرد', 'success');
   } catch (err) { toast('خطأ: ' + err.message, 'danger'); }
 });
 $('#invStatusFlt')?.addEventListener('change', (e) => { STATE.invStatusFlt = e.target.value; renderInventory(); });
@@ -6881,7 +7036,7 @@ function buildIssueVoucherHTML(o, r, logoHTML) {
         </div>
         <div style="width:80px;"></div>
       </div>
-      <div class="vbar">إذن صرف مخزن الخامات</div>
+      <div class="vbar">إذن صرف مخزن الخامات — أمر #${o.number} (${esc(r.name)} · ${esc(r.code)})</div>
       <table class="vt" style="margin-bottom:8px;">
         <tr>${info('رقم إذن الصرف', 'SR-' + o.number)}${info('التاريخ', dd ? `${dd} / ${mm} / ${yy}` : '&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/')}${info('اليوم', esc(day))}</tr>
         <tr>${info('القسم', 'الإنتاج')}${info('المخزن', 'مخزن الخامات')}${info('أمر الإنتاج / الطلبية', '#' + o.number + ' — ' + esc(r.code))}</tr>
@@ -6910,34 +7065,7 @@ function buildIssueVoucherHTML(o, r, logoHTML) {
     </div>`;
 }
 
-// طباعة إذن الصرف لوحده
-window.printVoucherOnly = function () {
-  const ov = document.getElementById('printOverlay');
-  const sheet = ov && ov.querySelector('.voucher-sheet');
-  if (!sheet) { window.print(); return; }
-  const doFit = () => {
-    ov.classList.add('pfit');
-    ov.classList.add('voucher-only');
-    sheet.style.width = '200mm';
-    sheet.style.margin = '0 auto';
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const pagePx = (297 - 10) / 25.4 * 96;
-      const h = sheet.scrollHeight;
-      let z = h > 0 ? pagePx / h : 1;
-      if (z < 1) z = z * 0.985;
-      if (z > 1) z = 1;
-      if (z < 0.35) z = 0.35;
-      sheet.style.zoom = Math.floor(z * 1000) / 1000;
-      setTimeout(() => { window.print(); }, 120);
-    }));
-  };
-  if (typeof waitForFonts === 'function') waitForFonts().then(() => setTimeout(doFit, 60));
-  else setTimeout(doFit, 150);
-};
-window.addEventListener('afterprint', () => {
-  const ov = document.getElementById('printOverlay');
-  if (ov) ov.classList.remove('voucher-only');
-});
+// printVoucherOnly موحدة أسفل مع prepareA4Print('voucher')
 
 // ============== MODAL ==============
 const modal = $('#modalBackdrop');
@@ -8148,8 +8276,8 @@ function buildWorkerSheetHTML(o, r, qty, sortedIngs, logoSVG) {
     <div class="wk-head">
       <div class="wk-logo">${logoSVG}</div>
       <div>
-        <h1>أمر إنتاج</h1>
-        <div class="t2">جاناشتي بلس لتصنيع الشوكولاتة والسبريد</div>
+        <h1>أمر إنتاج #${o.number} — ${esc(r.name)}</h1>
+        <div class="t2">جاناشتي بلس لتصنيع الشوكولاتة والسبريد · كود ${esc(r.code)}</div>
         <span class="copy">نسخة العامل — اشتغل بالترتيب من 1 لـ ${no}</span>
       </div>
       <div class="ordno"><div class="l">رقم الأمر</div><div class="v">#${o.number}</div></div>
@@ -8170,6 +8298,7 @@ function buildWorkerSheetHTML(o, r, qty, sortedIngs, logoSVG) {
     <div class="steps">${stepsHTML}</div>
     <div class="total1"><b>إجمالي الباتش (شامل الملحقات)</b><span class="v">${k3(totalKg)} ${esc(unit)}</span></div>
     ${printBreakdownHTML(r, qty, o.unit)}
+    ${o.konshActual ? `<div class="wk-notes" style="background:#FFF8EB;border:2px solid #D97706;"><b>⚗️ تعديل فعلي في الكونش:</b> ${esc(o.konshActual)}</div>` : ''}
     ${o.notes ? `<div class="wk-notes"><b>ملاحظات الأمر:</b> ${esc(o.notes)}</div>` : ''}
     <div class="wk-sigs">
       <div>صنع الباتش<span class="who">${esc(o.prod_maker || 'الاسم والتوقيع')}</span></div>
@@ -8293,7 +8422,7 @@ window.printOrder = (id) => {
       <tr>
         <td class="ps-idx">${idx + 1}</td>
         <td><span class="ps-stage" style="color:${stageColor};font-weight:700;font-size:10px;">${stage}</span></td>
-        <td class="ps-nm">${esc(ing.name)}${ing._add ? ' <span style="font-size:9px;font-weight:700;background:#FFF3D6;color:#7a4800;border:1px solid #F59E0B;border-radius:5px;padding:0 5px;">ملحق</span>' : ''}</td>
+        <td class="ps-nm">${esc(ing.name)}${ing._add ? ' <span style="font-size:9px;font-weight:700;background:#FFF3D6;color:#7a4800;border:1px solid #F59E0B;border-radius:5px;padding:0 5px;">ملحق</span>' : ''}${ing._overrideActualKg !== undefined ? ` <span style="font-size:9px;font-weight:800;background:#FEF3C7;color:#92400E;border:1px solid #D97706;border-radius:5px;padding:0 5px;">فعلي بدل ${fmt(ing._overrideStdKg, 2)} كجم</span>` : ''}</td>
         <td class="ps-pct">${pctTxt}</td>
         <td class="ps-amt"><strong>${amtTxt}</strong></td>
         <td class="ps-chk">⬜</td>
@@ -8344,12 +8473,12 @@ window.printOrder = (id) => {
       #printOverlay .ps-head .logo-box svg { display:block; width:100%; height:100%; }
       #printOverlay .ps-head .title-box { text-align: center; }
       #printOverlay .ps-head h1 {
-        font-size: 26px; font-weight: 900; color: #000000; margin-bottom: 2px;
-        letter-spacing: -0.5px;
+        font-size: 24px; font-weight: 900; color: #000000; margin-bottom: 2px;
+        letter-spacing: 0;
         text-transform: none;
       }
       #printOverlay .ps-head .title-box .sub:first-of-type {
-        font-size: 11px; color: #6B4423; font-weight: 600; letter-spacing: 0.5px;
+        font-size: 11px; color: #6B4423; font-weight: 600; letter-spacing: 0;
       }
       #printOverlay .ps-head .sub { font-size: 13px; color: #000; }
       #printOverlay .ps-head .title-box .sub:last-child {
@@ -8511,7 +8640,7 @@ window.printOrder = (id) => {
         #printOverlay.onepage .sheet { zoom: var(--fit, 1); }
         /* الترويسة - مهيبة ومحترمة */
         #printOverlay .ps-head { padding-bottom: 8px !important; margin-bottom: 10px !important; border-bottom-width: 2.5px !important; gap: 14px !important; }
-        #printOverlay .ps-head h1 { font-size: 18px !important; margin-bottom: 2px !important; letter-spacing: -0.3px !important; }
+        #printOverlay .ps-head h1 { font-size: 17px !important; margin-bottom: 2px !important; letter-spacing: 0 !important; }
         #printOverlay .ps-head .sub { font-size: 9px !important; }
         #printOverlay .ps-num { padding: 8px 14px !important; border-radius: 10px !important; }
         #printOverlay .ps-num .num { font-size: 20px !important; }
@@ -8614,11 +8743,12 @@ window.printOrder = (id) => {
       #printOverlay .copy-tag { display:inline-block; font-size:11px; font-weight:800; color:#fff; background:#C2410C; padding:3px 12px; border-radius:999px; margin-top:4px; }
       #printOverlay .copy-tag.eng { background:#1D4ED8; }
       @media print {
-        #printOverlay .page-break { break-after: page; page-break-after: always; height: 0; }
-        #printOverlay.eng-only .worker-sheet, #printOverlay.eng-only .page-break { display: none !important; }
-        #printOverlay.eng-only .voucher-sheet { display: none !important; }
-        #printOverlay.voucher-only .worker-sheet, #printOverlay.voucher-only .eng-sheet, #printOverlay.voucher-only .page-break { display: none !important; }
-        #printOverlay.onepage.eng-only .eng-sheet { page-break-after: auto !important; break-after: auto !important; }
+        #printOverlay .page-break { display: none !important; height: 0 !important; }
+        #printOverlay .sheet { break-inside: avoid !important; page-break-inside: avoid !important; break-after: page !important; page-break-after: always !important; }
+        #printOverlay .sheet.last-visible-sheet { break-after: auto !important; page-break-after: auto !important; }
+        #printOverlay.eng-only .worker-sheet, #printOverlay.eng-only .voucher-sheet { display: none !important; }
+        #printOverlay.worker-only .eng-sheet, #printOverlay.worker-only .voucher-sheet { display: none !important; }
+        #printOverlay.voucher-only .worker-sheet, #printOverlay.voucher-only .eng-sheet { display: none !important; }
         #printOverlay .allergy-warn { padding: 6px 9px !important; margin: 6px 0 !important; border-width: 2px !important; }
         #printOverlay .allergy-warn .aw-title { font-size: 10.5px !important; margin-bottom: 3px !important; }
         #printOverlay .allergy-warn .aw-row { font-size: 9px !important; padding: 1.5px 0 !important; }
@@ -8757,87 +8887,34 @@ window.printOrder = (id) => {
         #printOverlay .eng-sheet table.ps-tbl .ps-stage { font-size:8px !important; }
       }
 
-      /* ===== ورقة A4 كاملة لكل مستند: نسخة لوحدها بدون فراغات أو صفحات زيادة ===== */
-      #printOverlay.pfit .sheet, #printOverlay.pfit .sheet.eng-sheet {
-        width:200mm !important; max-width:200mm !important; padding:4mm 5mm !important;
-        font-size:9.2px !important; line-height:1.3 !important; box-shadow:none !important;
-        border-radius:4px !important; margin:0 auto !important;
+      /* ===== ملاءمة كل نسخة على ورقة A4 واحدة (تصغير zoom فقط — بدون تغيير التصميم) ===== */
+      #printOverlay.pfit .sheet {
+        width: 200mm !important;
+        max-width: 200mm !important;
+        margin: 0 auto !important;
+        box-shadow: none !important;
       }
-      #printOverlay.pfit .eng-sheet > * { grid-area:auto !important; order:0 !important; min-width:0 !important; width:100% !important; }
-      #printOverlay.pfit .eng-sheet .ps-head { grid-template-columns:42px 1fr auto !important; gap:8px !important; padding:0 0 4px !important; margin:0 !important; }
-      #printOverlay.pfit .eng-sheet .ps-head .logo-box { width:42px !important; height:42px !important; padding:2px !important; }
-      #printOverlay.pfit .eng-sheet .ps-head h1 { font-size:16px !important; }
-      #printOverlay.pfit .eng-sheet .ps-head .sub { font-size:8.5px !important; }
-      #printOverlay.pfit .eng-sheet .ps-head .sub + .sub { font-size:11px !important; padding:1px 7px !important; }
-      #printOverlay.pfit .eng-sheet .copy-tag.eng { font-size:8px !important; padding:1px 6px !important; }
-      #printOverlay.pfit .eng-sheet .ps-num { min-width:70px !important; padding:3px 8px !important; border-width:1.5px !important; }
-      #printOverlay.pfit .eng-sheet .ps-num .num { font-size:17px !important; }
-      #printOverlay.pfit .eng-sheet .ps-num .lbl { font-size:8px !important; }
-      #printOverlay.pfit .eng-sheet .ps-meta { grid-template-columns:repeat(5,1fr) !important; gap:0 !important; margin:0 !important; }
-      #printOverlay.pfit .eng-sheet .ps-meta .cell, #printOverlay.pfit .eng-sheet .ps-meta .cell.hot { padding:2px 5px !important; }
-      #printOverlay.pfit .eng-sheet .ps-meta .lbl { font-size:8px !important; }
-      #printOverlay.pfit .eng-sheet .ps-meta .val { font-size:9.5px !important; }
-      #printOverlay.pfit .eng-sheet .rule-box { font-size:8.5px !important; padding:3px 6px !important; margin:0 0 3px !important; line-height:1.26 !important; border-radius:4px !important; }
-      #printOverlay.pfit .eng-sheet .mfg-rules { gap:3px !important; margin:3px 0 !important; display:grid !important; grid-template-columns:1fr 1fr !important; }
-      #printOverlay.pfit .eng-sheet .mfg-box { font-size:8.5px !important; padding:3px 6px !important; line-height:1.25 !important; border-radius:4px !important; }
-      #printOverlay.pfit .eng-sheet .mfg-title { font-size:9.5px !important; padding-bottom:1px !important; margin-bottom:2px !important; }
-      #printOverlay.pfit .eng-sheet .mfg-row { font-size:8.5px !important; padding:0.5px 0 !important; }
-      #printOverlay.pfit .eng-sheet .mfg-highlight, #printOverlay.pfit .eng-sheet .mfg-warn { font-size:8.5px !important; padding:2px 5px !important; margin-top:2px !important; }
-      #printOverlay.pfit .eng-sheet .section-h, #printOverlay.pfit .eng-sheet .section-h[style] { font-size:9.5px !important; padding:2px 7px !important; margin:4px 0 3px !important; border-radius:4px !important; }
-      #printOverlay.pfit .eng-sheet .eng-cols { display:grid !important; grid-template-columns:1fr 1fr 1fr !important; gap:5px !important; align-items:start !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl { margin:0 0 4px !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl th { font-size:8px !important; padding:2px 4px !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl td { font-size:8.5px !important; padding:1.5px 4px !important; line-height:1.2 !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-amt, #printOverlay.pfit .eng-sheet table.ps-tbl .ps-amt strong { font-size:9.5px !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-chk { font-size:11px !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl .ps-stage { font-size:7.5px !important; }
-      #printOverlay.pfit .eng-sheet table.ps-tbl tr.total td { font-size:9.5px !important; padding:2px 4px !important; }
-      #printOverlay.pfit .eng-sheet .ps-list li, #printOverlay.pfit .eng-sheet .qc-list li { font-size:8px !important; padding:1.5px 5px !important; margin-bottom:1.5px !important; line-height:1.2 !important; }
-      #printOverlay.pfit .eng-sheet .notes-box { font-size:8.5px !important; padding:3px 6px !important; line-height:1.24 !important; }
-      #printOverlay.pfit .eng-sheet .eng-sum > div { padding:2px 4px !important; }
-      #printOverlay.pfit .eng-sheet .eng-sum > div > div:first-child { font-size:8px !important; }
-      #printOverlay.pfit .eng-sheet .eng-sum > div > div:last-child { font-size:12px !important; }
-      #printOverlay.pfit .eng-sheet .eng-sigs { margin-top:5px !important; gap:10px !important; }
-      #printOverlay.pfit .eng-sheet .eng-sigs div[style*="font-size:10px"] { font-size:8.5px !important; }
-      #printOverlay.pfit .eng-sheet .eng-sigs div[style*="font-size:8px"] { font-size:7.5px !important; }
-      #printOverlay.pfit .eng-sheet .allergy-warn { padding:3px 6px !important; margin:0 0 4px !important; }
-      #printOverlay.pfit .eng-sheet .allergy-warn .aw-title { font-size:9.5px !important; margin-bottom:1px !important; }
-      #printOverlay.pfit .eng-sheet .allergy-warn .aw-row { font-size:8.5px !important; padding:1px 0 !important; }
-      #printOverlay.pfit .eng-sheet .allergy-warn .aw-dot { width:10px !important; height:10px !important; }
-      #printOverlay.pfit .eng-sheet .footer-stamp { font-size:7.5px !important; margin-top:4px !important; padding-top:2px !important; }
-      #printOverlay.pfit .voucher-sheet .vhead { margin-bottom:4px !important; gap:8px !important; }
-      #printOverlay.pfit .voucher-sheet .vhead .vlogo { width:42px !important; height:42px !important; }
-      #printOverlay.pfit .voucher-sheet .vco .n { font-size:15px !important; }
-      #printOverlay.pfit .voucher-sheet .vco .a { font-size:8px !important; }
-      #printOverlay.pfit .voucher-sheet .vbar { font-size:12px !important; padding:3px !important; margin:3px 0 5px !important; }
-      #printOverlay.pfit .voucher-sheet table.vt { font-size:8px !important; margin-bottom:4px !important; }
-      #printOverlay.pfit .voucher-sheet table.vt td, #printOverlay.pfit .voucher-sheet table.vt th { padding:1.2px 3px !important; font-size:8px !important; line-height:1.18 !important; }
-      #printOverlay.pfit .voucher-sheet tr.vtot td { font-size:9px !important; }
-      #printOverlay.pfit .wk .wk-head h1 { font-size:16px !important; }
-      #printOverlay.pfit .wk .step { padding:4px 8px !important; margin-bottom:4px !important; font-size:10px !important; }
-      #printOverlay.pfit .wk .step .mat { font-size:9.5px !important; line-height:1.35 !important; }
-      #printOverlay.pfit .worker-sheet { padding:4mm 6mm !important; }
-      #printOverlay.pfit .voucher-sheet { padding:4mm 5mm !important; }
       @media print {
-        #printOverlay.pfit .sheet, #printOverlay.pfit .sheet.eng-sheet { padding:4mm 5mm !important; min-height:287mm !important; }
-        #printOverlay.pfit .sheet.voucher-sheet { display:block !important; }
+        #printOverlay.pfit .sheet { width: 200mm !important; max-width: 200mm !important; }
       }
     </style>
 
     <div class="ps-toolbar">
-      <h3>🖨️ ورقة الإنتاج الرسمية — أمر #${o.number}</h3>
+      <h3>🖨️ أمر إنتاج #${o.number} — ${esc(r.name)} (${esc(r.code)})</h3>
       <button class="save" onclick="savePrintEdits('${id}')">💾 حفظ التعديلات في التركيبة</button>
       <button onclick="setPrintDesign('a')" title="تصميم كلاسيكي رسمي">🏛️ كلاسيكي</button>
       <button onclick="setPrintDesign('b')" style="background:#161823;" title="تصميم حديث (تيك توك)">🎵 حديث</button>
       <button onclick="setPrintDesign('c')" style="background:#0E7C86;" title="تصميم تشغيلي للعامل">🛠️ تشغيلي</button>
       <button onclick="setPrintDesign('d')" style="background:#0F4C5C;" title="تصميم مرجعي شامل (جداول منظمة)">📊 مرجعي</button>
       <button onclick="setPrintDesign('e')" style="background:#7F1D2D;" title="تصميم تشغيل سريع (تذكرة مضغوطة)">🎫 تشغيل سريع</button>
-      <button onclick="printOrderBoth()">🖨️ طباعة الكل (عامل + مهندس + إذن صرف)</button>
-      <button onclick="printVoucherOnly()" style="background:#5B3A29;">🧾 إذن صرف الخامات فقط</button>
-      <button onclick="printWorkerOnly()" style="background:#047857;">🖨️ نسخة العامل فقط</button>
-      <button onclick="printOrderOnePage()" style="background:#6B4423;">🖨️ نسخة المهندس فقط</button>
-      <button onclick="exportOrderPDF('${id}')" style="background:#7C3AED;">📄 تصدير PDF</button>
-      <button onclick="exportVoucherEngineerPDF('${id}')" style="background:#0F766E;">📄 PDF (إذن صرف + مهندس)</button>
+      <button onclick="printOrderBoth()">🖨️ طباعة الكل (3 ورقات مستقلة)</button>
+      <button onclick="printWorkerOnly()" style="background:#047857;">🖨️ العامل فقط</button>
+      <button onclick="printOrderOnePage()" style="background:#6B4423;">🖨️ المهندس فقط</button>
+      <button onclick="printVoucherOnly()" style="background:#5B3A29;">🧾 إذن الصرف فقط</button>
+      <button onclick="exportOrderPDF('${id}','worker')" style="background:#065F46;">📄 PDF العامل</button>
+      <button onclick="exportOrderPDF('${id}','eng')" style="background:#5B21B6;">📄 PDF المهندس</button>
+      <button onclick="exportOrderPDF('${id}','voucher')" style="background:#9A3412;">📄 PDF إذن الصرف</button>
+      <button onclick="exportOrderPDF('${id}','all')" style="background:#7C3AED;">📄 PDF الكل (3 صفحات)</button>
       <button onclick="exportOrderExcel('${id}')" style="background:#047857;">📊 تصدير Excel</button>
       <button class="close" onclick="closePrintOverlay()">✕ إغلاق</button>
     </div>
@@ -8852,9 +8929,9 @@ window.printOrder = (id) => {
       <div class="ps-head">
         <div class="logo-box">${logoSVG}</div>
         <div class="title-box">
-          <h1>أمر إنتاج رسمي</h1>
-          <div class="sub">جاناشتي بلس لتصنيع الشوكولاتة</div>
-          <div class="sub" style="margin-top:4px;">${esc(r.name)}</div>
+          <h1>أمر إنتاج #${o.number} — ${esc(r.name)}</h1>
+          <div class="sub">جاناشتي بلس لتصنيع الشوكولاتة · كود ${esc(r.code)}</div>
+          <div class="sub" style="margin-top:4px;">${esc(r.name)} — ${fmt(qty, 2)} ${esc(o.unit || 'كجم')}</div>
           <span class="copy-tag eng">🛠 نسخة المهندس</span>
         </div>
         <div class="ps-num">
@@ -8961,6 +9038,10 @@ window.printOrder = (id) => {
 
       <!-- ORDER NOTES -->
       <div class="po-notes">
+      ${o.konshActual ? `
+        <div class="section-h" style="background:#92400E !important;color:#fff !important;">⚗️ الموضوع فعليًا في الكونش / تعديل طارئ (لا يغيّر الريسيبي)</div>
+        <div class="notes-box" style="background:#FFF8EB !important;border:2px solid #D97706 !important;font-weight:700 !important;">${esc(o.konshActual)}</div>
+      ` : ''}
       ${o.notes ? `
         <div class="section-h">📝 ملاحظات الأمر</div>
         <div class="notes-box">${esc(o.notes)}</div>
@@ -9068,43 +9149,39 @@ window.printOrder = (id) => {
 };
 
 // ===== ورقة A4 كاملة لكل نسخة: العامل / المهندس / إذن الصرف، كل مستند لوحده =====
-function applyFitA4(ov, mode) {
-  const pagePx = (297 - 10) / 25.4 * 96; // ارتفاع A4 الصالح ≈ 1084px
-  const sheets = Array.from(ov.querySelectorAll('.sheet'));
-  sheets.forEach(sh => {
+function applyFitA4(ov, mode, forPdfCanvas) {
+  const pagePx = (297 - 12) / 25.4 * 96;
+  const allSheets = Array.from(ov.querySelectorAll('.sheet'));
+  allSheets.forEach(sh => {
+    sh.classList.remove('last-visible-sheet');
     sh.style.zoom = '';
     sh.style.removeProperty('--fit');
-    sh.style.width = '200mm';
+    sh.style.width = '198mm';
+    sh.style.maxWidth = '198mm';
     sh.style.margin = '0 auto';
   });
-  sheets.forEach(sh => {
-    let z = sh.scrollHeight > 0 ? pagePx / sh.scrollHeight : 1;
-    if (z > 1) z = 1;              // لا نكبّر الخط
-    if (z < 0.42) z = 0.42;
-    z = Math.floor(z * 992) / 1000; // هامش أمان بسيط
+  const vis = allSheets.filter(sh => {
+    if (mode === 'eng') return sh.classList.contains('eng-sheet');
+    if (mode === 'worker') return sh.classList.contains('worker-sheet') || sh.classList.contains('wk');
+    if (mode === 'voucher') return sh.classList.contains('voucher-sheet');
+    return true;
+  });
+  if (vis.length) vis[vis.length - 1].classList.add('last-visible-sheet');
+  if (forPdfCanvas) return;
+  vis.forEach(sh => {
+    const h = sh.scrollHeight || 1;
+    let z = pagePx / h;
+    if (z > 1) z = 1;
+    if (z < 0.45) z = 0.45;
+    z = Math.floor(z * 985) / 1000;
     sh.style.setProperty('--fit', z);
     sh.style.zoom = z;
   });
 }
-function prepareA4Print(mode, callback) {
-  const ov = document.getElementById('printOverlay');
-  if (!ov) { window.print(); return; }
-  const doFit = () => {
-    ov.classList.remove('onepage', 'eng-only', 'voucher-only', 'worker-only');
-    ov.classList.add('pfit');
-    if (mode === 'eng') ov.classList.add('eng-only');
-    else if (mode === 'voucher') ov.classList.add('voucher-only');
-    else if (mode === 'worker') ov.classList.add('worker-only');
-    applyFitA4(ov, mode);
-    setTimeout(() => { if (callback) callback(); window.print(); }, 140);
-  };
-  if (typeof waitForFonts === 'function') waitForFonts().then(() => setTimeout(doFit, 60));
-  else setTimeout(doFit, 130);
-}
-window.printOrderOnePage = function () { prepareA4Print('eng'); };
-window.printVoucherOnly = function () { prepareA4Print('voucher'); };
-window.printWorkerOnly  = function () { prepareA4Print('worker'); };
-window.printOrderBoth   = function () { prepareA4Print('all'); };
+window.printOrderOnePage = function () { const o = window.__currentPrintOrder; if (o) openOfficialPrint(o.id, ['eng']); else window.print(); };
+window.printVoucherOnly = function () { const o = window.__currentPrintOrder; if (o) openOfficialPrint(o.id, ['voucher']); else window.print(); };
+window.printWorkerOnly  = function () { const o = window.__currentPrintOrder; if (o) openOfficialPrint(o.id, ['worker']); else window.print(); };
+window.printOrderBoth   = function () { const o = window.__currentPrintOrder; if (o) openOfficialPrint(o.id, ['voucher', 'worker', 'eng']); else window.print(); };
 
 window.addEventListener('afterprint', () => {
   const ov = document.getElementById('printOverlay');
@@ -9514,20 +9591,20 @@ function showStocktakeReport(diffs, date) {
     <div style="font-size:11px;color:var(--text-3);margin-top:8px;">اتسجّلت كل الفروق كحركات تسوية (stocktake) في سجل الحركات وسجل التدقيق — تقدر ترجّعها بمرتجع/تسوية لو حصل خطأ في العدّ.</div>`;
   openModal('📋 تقرير الجرد الفعلي', body, null);
 }
-function exportStocktakeExcel() {
+async function exportStocktakeExcel() {
   const st = STATE._lastStocktake;
   if (!st || !st.diffs.length) { toast('مفيش تقرير جرد لتصديره', 'warning'); return; }
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel مش محمّلة — حاول تحديث الصفحة', 'danger'); return; }
+  const headers = ['الخامة', 'الوحدة', 'رصيد النظام', 'الكمية الفعلية', 'الفرق', 'قيمة الفرق', 'التاريخ'];
   const rows = st.diffs.map(d => {
     let v = 0;
     try { const p = getMaterialPrice(d.material); v = convertQtyForPrice(d.diff, d.unit) * (Number(p.price) || 0); } catch (e) {}
-    return { 'الخامة': d.material, 'الوحدة': d.unit, 'رصيد النظام': d.theo, 'الكمية الفعلية': d.actual, 'الفرق': d.diff, 'قيمة الفرق': v, 'التاريخ': st.date };
+    return [d.material, d.unit, Number(d.theo) || 0, Number(d.actual) || 0, Number(d.diff) || 0, Number(v.toFixed(2)), st.date];
   });
-  if (typeof XLSX === 'undefined') { toast('مكتبة Excel مش محمّلة — حاول تحديث الصفحة', 'danger'); return; }
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'جرد فعلي');
-  writeA4Workbook(wb, 'stocktake_' + st.date + '.xlsx');
-  toast('✅ تم تصدير تقرير الجرد', 'success');
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'جرد فعلي', { headers, rows, widths:[32,10,14,16,12,14,12], landscape:true,
+    title:'تقرير الجرد الفعلي — ' + (st.date || ''), subtitle: rows.length + ' خامة بها فروق' });
+  if (await decDownloadWorkbook(wb, 'stocktake_' + st.date + '.xlsx')) toast('✅ تم تصدير تقرير الجرد', 'success');
 }
 
 (async function init() {
@@ -9897,33 +9974,71 @@ function pdfLocalFallback(html, filename) {
           }
         }
         try { if (idoc.fonts && idoc.fonts.ready) await idoc.fonts.ready; } catch (e) {}
-        // ثبّت الخط والتباعد داخل PDF — بيمنع تلخبط الحروف على الموبايل
+        // إصلاح تداخل الحروف العربية + طباعة كل ورقة رسمية على صفحة A4 كاملة مستقلة بدون أي فراغات أو كسر
         try {
           const stab = idoc.createElement('style');
-          stab.textContent = `html,body,#printOverlay,.sheet,.recipe,table,th,td,h1,h2,h3,p,div,span,li{
-            font-family:'Noto Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif !important;
-            line-height:1.7 !important; letter-spacing:0 !important; word-spacing:0 !important;
+          stab.textContent = `html,body,#printOverlay,#printOverlay *,.sheet,.recipe,table,th,td,h1,h2,h3,p,div,span,li{
+            font-family:'Cairo','Tajawal','Segoe UI',Tahoma,Arial,sans-serif !important;
+            letter-spacing:0 !important; word-spacing:0 !important;
           }
           #printOverlay td.vv, #printOverlay .ps-amt, #printOverlay .pct, #printOverlay .num, [dir=ltr]{unicode-bidi:isolate !important;}
-          #printOverlay .sheet{width:190mm !important;max-width:190mm !important;}
-          @page{size:A4 portrait;margin:8mm}`;
+          .doc-page,.doc-page *{line-height:1.3 !important;}
+          #printOverlay .sheet{width:196mm !important;max-width:196mm !important;zoom:1 !important;margin:0 auto !important;}
+          @page{size:A4 portrait;margin:6mm}`;
           idoc.head.appendChild(stab);
         } catch (e) {}
         await Promise.all([...idoc.images].map(img => (img.complete ? Promise.resolve() : new Promise(r => { img.onload = img.onerror = r; }))));
-        await new Promise(r => setTimeout(r, 350));
+        await new Promise(r => setTimeout(r, 320));
         const h2p = iwin.html2pdf;
         if (!h2p) throw new Error('مكتبة PDF غير محملة');
+
+        const officialSheets = [...idoc.querySelectorAll('#printOverlay .sheet')].filter(el => {
+          const cs = iwin.getComputedStyle(el);
+          return cs.display !== 'none' && el.offsetHeight > 20;
+        });
+
+        if (officialSheets.length >= 1) {
+          const w1 = h2p().set({
+            margin: 0,
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0, windowWidth: 794 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true }
+          }).from(officialSheets[0]).toPdf();
+          const pdf = await w1.get('pdf');
+          const pageW = pdf.internal.pageSize.getWidth();
+          const pageH = pdf.internal.pageSize.getHeight();
+          const pad = 5;
+          const maxW = pageW - pad * 2;
+          const maxH = pageH - pad * 2;
+          await w1.toCanvas().get('canvas');
+          const h2c = iwin.html2canvas;
+          if (typeof h2c === 'function') {
+            while (pdf.internal.getNumberOfPages() > 1) pdf.deletePage(pdf.internal.getNumberOfPages());
+            for (let si = 0; si < officialSheets.length; si++) {
+              const sh = officialSheets[si];
+              if (si > 0) pdf.addPage('a4', 'portrait');
+              const canvas = await h2c(sh, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0, width: sh.scrollWidth, height: sh.scrollHeight });
+              const imgData = canvas.toDataURL('image/jpeg', 0.96);
+              const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+              const drawW = canvas.width * ratio;
+              const drawH = canvas.height * ratio;
+              const x = (pageW - drawW) / 2;
+              const y = pad;
+              pdf.addImage(imgData, 'JPEG', x, y, drawW, drawH, undefined, 'FAST');
+            }
+            pdf.save(filename);
+            finish(resolve, true);
+            return;
+          }
+        }
+
         await h2p().set({
-          margin: 0,
+          margin: [6, 6, 6, 6],
           filename: filename,
-          image: { type: 'jpeg', quality: 0.96 },
-          html2canvas: {
-            scale: 1.5, useCORS: true, backgroundColor: '#ffffff', logging: false,
-            scrollX: 0, scrollY: 0,
-            windowWidth: 794, windowHeight: 1123
-          },
+          image: { type: 'jpeg', quality: 0.95 },
+          html2canvas: { scale: 1.75, useCORS: true, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0, windowWidth: 794 },
           jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
-          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item-wrap', '.sheet', '.recipe'] }
+          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.item-wrap', '.sheet', '.recipe', '.notes', '.tot'] }
         }).from(idoc.body).save();
         finish(resolve, true);
       } catch (err) { finish(reject, err); }
@@ -9965,22 +10080,25 @@ async function downloadPDFFromHTML(html, filename) {
 }
 function reportPDFBaseCSS() {
   return `
-  *{margin:0;padding:0;box-sizing:border-box}
-  html,body{background:#fff;color:#000}
-  body{font-family:'Cairo',Tahoma,Arial,sans-serif;direction:rtl;padding:6mm;font-size:11px;line-height:1.4}
-  h1{font-size:18px;color:#2C1200;margin-bottom:2px} .sub{color:#7a5028;font-size:10px;font-weight:600;margin-bottom:8px}
-  h3{font-size:13px;color:#2C1200;background:#FBF7F0;border:1px solid #D4C5A9;border-radius:6px;padding:5px 10px;margin:10px 0 4px}
-  table{width:100%;border-collapse:collapse;border:1.5px solid #2C1200;table-layout:fixed}
+  *{margin:0;padding:0;box-sizing:border-box;letter-spacing:0!important;word-spacing:0!important;}
+  html,body{background:#fff;color:#1F1612}
+  body{font-family:'Cairo','Segoe UI',Tahoma,Arial,sans-serif;direction:rtl;padding:5mm;font-size:10.5px;line-height:1.45}
+  .rpt-banner{background:#2B1B14;color:#fff;padding:10px 14px;border-bottom:3px solid #B88642;border-radius:6px 6px 0 0;margin-bottom:4px;}
+  h1{font-size:17px;color:#2B1B14;font-weight:900;margin-bottom:2px;border-bottom:2.5px solid #B88642;padding-bottom:4px;}
+  .sub{color:#6B5E56;font-size:9.5px;font-weight:700;margin-bottom:8px}
+  h3{font-size:12px;color:#fff;background:#4A2E21;border-right:4px solid #B88642;border-radius:4px;padding:5px 10px;margin:8px 0 4px}
+  table{width:100%;border-collapse:collapse;border:1px solid #DFD5C9;table-layout:fixed;margin-bottom:6px}
   thead{display:table-header-group} tfoot{display:table-footer-group}
-  thead tr{background:#2C1200;color:#FBBF24}
-  th{padding:5px 6px;font-size:10.5px;text-align:center}
-  td{padding:4px 6px;border-bottom:1px solid #E8DFCE;font-size:10.5px;vertical-align:top;word-break:break-word} tbody tr:nth-child(even){background:#FBF7F0}
-  .tot td{background:#FDEBC8;font-weight:900}
-  .footer{margin-top:8px;padding-top:4px;border-top:1px dashed #D4C5A9;text-align:center;font-size:9px;color:#7a5028}
-  .item-wrap{break-inside:avoid-page;page-break-inside:avoid;margin:0 0 8px}
+  thead tr{background:#4A2E21;color:#fff}
+  th{padding:5px 6px;font-size:10px;font-weight:800;text-align:center;border-bottom:2px solid #B88642}
+  td{padding:4px 6px;border-bottom:1px solid #DFD5C9;font-size:10px;vertical-align:middle;word-break:break-word;text-align:center}
+  tbody tr:nth-child(even){background:#FAF6F1}
+  .tot td{background:#F1E5D5!important;color:#2B1B14!important;font-weight:900;border-top:1.5px solid #4A2E21;border-bottom:2px solid #2B1B14}
+  .footer{margin-top:8px;padding-top:4px;border-top:1px dashed #DFD5C9;text-align:center;font-size:8.5px;color:#6B5E56}
+  .item-wrap{break-inside:avoid-page;page-break-inside:avoid;margin:0 0 10px}
   .page-break,.pdf-page-break{break-after:page;page-break-after:always;height:0}
   tr{break-inside:avoid;page-break-inside:avoid}
-  @page{size:A4 portrait;margin:8mm}
+  @page{size:A4 portrait;margin:6mm}
   @media print{*{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important} body{padding:0}}
   `;
 }
@@ -10015,36 +10133,36 @@ window.exportRecipePDF = async function(id) {
 <title>ريسيبي ${esc(r.code)} — ${esc(r.name)}</title>${base ? `<base href="${base}">` : ''}
 <link href="vendor/fonts.css" rel="stylesheet">
 <style>
-* { margin:0; padding:0; box-sizing: border-box; }
-body { font-family:'Cairo',Tahoma,Arial; direction:rtl; color:#000; padding:14mm; background:#fff; }
-.header { display:grid; grid-template-columns:auto 1fr; gap:16px; align-items:center; border-bottom:3px solid #D97706; padding-bottom:12px; margin-bottom:16px; }
-.logo-box { width:80px; height:80px; background:#FBF7F0; border:2px solid #D97706; border-radius:10px; padding:5px; }
+* { margin:0; padding:0; box-sizing: border-box; letter-spacing:0 !important; word-spacing:0 !important; }
+body { font-family:'Cairo','Segoe UI',Tahoma,Arial; direction:rtl; color:#1F1612; padding:8mm; background:#fff; }
+.header { display:grid; grid-template-columns:auto 1fr; gap:14px; align-items:center; background:#2B1B14; color:#fff; border-bottom:4px solid #B88642; border-radius:8px; padding:12px 16px; margin-bottom:12px; }
+.logo-box { width:68px; height:68px; background:#FAF6F1; border:2px solid #B88642; border-radius:8px; padding:4px; }
 .logo-box img { width:100%; height:100%; object-fit:contain; display:block; }
-.title h1 { font-size:24px; color:#2C1200; font-weight:900; }
-.title .info { color:#7a5028; margin-top:4px; font-size:13px; font-weight:600; }
+.title h1 { font-size:20px; color:#fff; font-weight:900; }
+.title .info { color:#F1E5D5; margin-top:2px; font-size:11.5px; font-weight:600; }
 .title .badges { margin-top:6px; display:flex; gap:6px; flex-wrap:wrap; }
-.badge { background:#D97706; color:#fff; padding:3px 10px; border-radius:12px; font-size:11px; font-weight:700; }
-.badge.gray { background:#FBF7F0; color:#7a5028; border:1px solid #D4C5A9; }
-table { width:100%; border-collapse:collapse; border:2px solid #2C1200; border-radius:8px; overflow:hidden; margin-top:10px; }
-thead tr { background:#2C1200; color:#FBBF24; }
-th { padding:9px; font-weight:900; font-size:13px; text-align:center; }
-td { padding:7px 9px; border-bottom:1px solid #E8DFCE; font-size:13px; color:#000; }
-tbody tr:nth-child(even) { background:#FBF7F0; }
+.badge { background:#B88642; color:#fff; padding:2px 10px; border-radius:10px; font-size:10.5px; font-weight:800; }
+.badge.gray { background:#4A2E21; color:#F1E5D5; border:1px solid #6F4B3B; }
+table { width:100%; border-collapse:collapse; border:1.5px solid #4A2E21; border-radius:6px; overflow:hidden; margin-top:8px; }
+thead tr { background:#4A2E21; color:#fff; }
+th { padding:7px 8px; font-weight:800; font-size:11.5px; text-align:center; border-bottom:2px solid #B88642; }
+td { padding:6px 8px; border-bottom:1px solid #DFD5C9; font-size:11.5px; color:#1F1612; }
+tbody tr:nth-child(even) { background:#FAF6F1; }
 .ing-name { text-align:right; font-weight:700; }
-.pct { text-align:center; font-weight:800; color:#D97706; font-size:14px; }
-.total-row { background:#2C1200 !important; color:#FBBF24 !important; font-weight:900; }
-.total-row td { color:#FBBF24; padding:10px 9px; font-size:14px; }
-.notes { margin-top:14px; padding:12px 16px; background:#FBF7F0; border:1px dashed #D4C5A9; border-radius:8px; color:#000; font-size:13px; line-height:1.6; }
-.footer { margin-top:20px; padding-top:10px; border-top:1px dashed #D4C5A9; text-align:center; font-size:10px; color:#7a5028; }
-@page { size:A4 portrait; margin:8mm; }
-@media print { body { padding:10mm; } * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; } }
+.pct { text-align:center; font-weight:700; color:#1F1612; font-size:12px; }
+.act-pct { text-align:center; font-weight:800; color:#4A2E21; font-size:12px; }
+.total-row td { background:#F1E5D5 !important; color:#2B1B14 !important; font-weight:900; padding:8px; font-size:12.5px; border-top:1.5px solid #4A2E21; border-bottom:2.5px solid #2B1B14; }
+.notes { margin-top:12px; padding:10px 14px; background:#FAF6F1; border:1px solid #DFD5C9; border-right:4px solid #B88642; border-radius:6px; color:#1F1612; font-size:11.5px; line-height:1.55; }
+.footer { margin-top:14px; padding-top:8px; border-top:1px dashed #DFD5C9; text-align:center; font-size:9.5px; color:#6B5E56; }
+@page { size:A4 portrait; margin:6mm; }
+@media print { body { padding:6mm; } * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; } }
 </style></head>
 <body>
 <div class="header">
   <div class="logo-box"><img src="logo.svg" alt=""></div>
   <div class="title">
-    <h1>🍫 ${esc(r.name)}</h1>
-    <div class="info">جاناشتي بلس لتصنيع الشوكولاتة</div>
+    <h1>تركيبة ${esc(r.code)} — ${esc(r.name)}</h1>
+    <div class="info">جاناشتي بلس لتصنيع الشوكولاتة والسبريد</div>
     <div class="badges">
       <span class="badge">${esc(r.code)}</span>
       <span class="badge gray">النوع: ${esc(r.type||'—')}</span>
@@ -10057,17 +10175,24 @@ tbody tr:nth-child(even) { background:#FBF7F0; }
   <thead><tr>
     <th style="width:40px;">#</th>
     <th>المكوّن</th>
-    <th style="width:80px;">النسبة</th>
+    <th style="width:110px;">نسبة التركيبة %</th>
+    <th style="width:110px;">النسبة الفعلية %</th>
   </tr></thead>
   <tbody>
-    ${ings.map((i,idx)=>`<tr>
-      <td style="text-align:center;font-weight:600;">${idx+1}</td>
+    ${ings.map((i,idx)=>{
+      const p = Number(i.percentage||i.pct)||0;
+      const ap = total > 0 ? (p / total * 100) : 0;
+      return `<tr>
+      <td style="text-align:center;font-weight:600;color:#6B5E56;">${idx+1}</td>
       <td class="ing-name">${esc(i.name||i.n)}</td>
-      <td class="pct">${i.percentage||i.pct}%</td>
-    </tr>`).join('')}
+      <td class="pct">${fmt(p, p>0&&p<0.01?4:2)}%</td>
+      <td class="act-pct">${fmt(ap, ap>0&&ap<0.01?4:2)}%</td>
+    </tr>`;
+    }).join('')}
     <tr class="total-row">
-      <td colspan="2" style="text-align:right;padding-right:14px;">الإجمالي</td>
-      <td style="text-align:center;">${total}%</td>
+      <td colspan="2" style="text-align:right;padding-right:14px;">الإجمالي الفعلي للمكونات</td>
+      <td style="text-align:center;">${fmt(total, 2)}%</td>
+      <td style="text-align:center;background:#E6F4EA !important;color:#137333 !important;">100.00%</td>
     </tr>
   </tbody>
 </table>
@@ -10078,102 +10203,120 @@ ${r.notes ? `<div class="notes"><strong>📝 ملاحظات:</strong> ${esc(r.no
 };
 
 // ===== تصدير ريسيبي مفرد لـ Excel =====
-window.exportRecipeExcel = function(id) {
+window.exportRecipeExcel = async function(id) {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const r = STATE.recipes.recipes.find(x => x.id === id);
   if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
-  const ings = (r.ingredients || r.ings || []);
-  const data = [
-    ['🍫 ريسيبي:', r.name],
-    ['الكود:', r.code], ['النوع:', r.type || '—'], ['الفئة:', r.category || '—'],
-    ['الوحدة:', r.unit || 'كجم'], [''],
-    ['#', 'المكون', 'النسبة %'],
-    ...ings.map((i, idx) => [idx + 1, i.name || i.n, Number(i.percentage || i.pct) || 0]),
-    ['', 'الإجمالي', ings.reduce((s, i) => s + (Number(i.percentage || i.pct) || 0), 0)],
-    [''], ['ملاحظات:', r.notes || ''],
-    [''], ['تاريخ التصدير:', new Date().toLocaleString('en-GB')],
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{ wch: 8 }, { wch: 32 }, { wch: 14 }];
-  ws['!rtl'] = true;
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'الريسيبي');
-  writeA4Workbook(wb, xlsxCleanName(`ريسيبي_${r.code}_${r.name}`, 'recipe.xlsx'));
-  toast('✅ تم تصدير الـ Excel', 'success');
+  const pct = i => Number(i.percentage ?? i.pct) || 0;
+  const base = collectAllIngredients(r);
+  const addsList = additivesAsIngredients((STATE.recipes.additives || []).filter(a => additiveApplies(a, r)));
+  const headers = ['#', 'المكوّن', 'الفئة', 'النسبة %', 'لكل 1 كجم', 'لكل 100 كجم'];
+  const rows = [];
+  base.forEach((i, idx) => { const p = pct(i); rows.push([idx + 1, i.name || i.n || '', i.cat || '—', p, Number((p/100).toFixed(6)), p]); });
+  const baseTot = base.reduce((a,i) => a + pct(i), 0);
+  rows.push(['', 'الإجمالي الأساسي', '', Number(baseTot.toFixed(4)), Number((baseTot/100).toFixed(6)), Number(baseTot.toFixed(4))]);
+  const baseTotRow = rows.length; // 1-based index within rows for total styling handled below via notes trick: mark by rebuilding
+  addsList.forEach((i, idx) => { const p = pct(i); rows.push([rows.length, (i.name || '') + ' (ملحق)', 'ملحق', p, Number((p/100).toFixed(6)), p]); });
+  const grandTot = baseTot + addsList.reduce((a,i) => a + pct(i), 0);
+  rows.push(['', 'الإجمالي الكلي (أساسي + ملحقات)', '', Number(grandTot.toFixed(4)), Number((grandTot/100).toFixed(6)), Number(grandTot.toFixed(4))]);
+  const wb = new ExcelJS.Workbook();
+  wb.title = 'ريسيبي ' + (r.code || '') + ' — ' + (r.name || '');
+  const ws = decSheet(wb, decTruncSheetName((r.code || 'R') + '_' + (r.name || ''), 'ريسيبي'), {
+    title: 'تركيبة ' + (r.code || '') + ' — ' + (r.name || ''),
+    subtitle: 'النوع: ' + (r.type || '—') + ' | الفئة: ' + (r.category || '—') + ' | الوحدة: ' + (r.unit || 'كجم') + ' | المكونات: ' + base.length + (addsList.length ? ' + ملحقات: ' + addsList.length : '') + ' | الإجمالي: ' + Number(grandTot.toFixed(4)) + '%',
+    headers, rows, widths:[6,34,16,12,13,13], fitHeight:1,
+    notes: [
+      { label:'ملاحظات التركيبة', value: r.notes || '—' },
+      { label:'تاريخ التصدير', value: new Date().toLocaleString('en-GB') }
+    ]
+  });
+  // تلوين صفوف الإجمالي بالبينك (صف الأساسي + الصف الكلي)
+  [headerRowOf(ws), baseTotRow, rows.length].forEach(()=>{});
+  function headerRowOf(w){ return 4; }
+  [4 + baseTotRow, 4 + rows.length].forEach(rr => {
+    for (let c=1;c<=6;c++){ const cell = ws.getCell(rr,c); cell.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.total} }; cell.font = { name:'Calibri', size:11, bold:true, color:{argb:'FF17110D'} }; }
+  });
+  const xlsName = xlsxCleanName(`ريسيبي_${r.code}_${r.name}`, 'recipe.xlsx');
+  if (await decDownloadWorkbook(wb, xlsName)) toast('✅ تم تصدير الـ Excel', 'success');
 };
 
 // ===== تصدير كل الريسيبيهات لـ Excel (نسخة منظّمة - Ctrl+Shift+E) =====
-window.exportAllRecipesExcel = function() {
+window.exportAllRecipesExcel = async function() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const recipes = (STATE.recipes.recipes || []).slice().sort((a,b) => String(a.code).localeCompare(String(b.code), 'ar'));
   if (!recipes.length) { toast('مفيش ريسيبيهات للتصدير', 'warning'); return; }
   const orders = (STATE.orders.orders || []).slice().sort((a,b) => String(a.date || '').localeCompare(String(b.date || '')));
   const pct = i => Number(i.percentage ?? i.pct) || 0;
-  const inm = i => (i.name || i.n || '').trim();
-  const ings = r => (r.ingredients || r.ings || []);
-  const kind = r => (r.type || '—');
-  const total = r => ings(r).reduce((s,i) => s + pct(i), 0);
   const stamp = new Date().toLocaleString('en-GB');
-  const used = new Set(['الملخص']);
-  const safeName = (raw, idx) => {
-    let s = String(raw || ('R' + idx)).replace(/[\\\[\]:*?\/]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 31) || ('R' + idx);
-    let n = s, k = 2;
-    while (used.has(n)) { const suf = '_' + (k++); n = s.slice(0, 31 - suf.length) + suf; }
-    used.add(n); return n;
-  };
-
-  const wb = XLSX.utils.book_new();
-  wb.Props = { Title: 'تركيبات جاناشتي بلس — كل ريسيبي في شيت', Author: 'Ganachti Plus', CreatedDate: new Date() };
-
-  /* شيت الملخص */
-  const sum = [
-    ['🍫 جاناشتي بلس — كل ريسيبي في شيت مستقل'],
-    ['تاريخ التصدير: ' + stamp, '', '', '', 'عدد التركيبات: ' + recipes.length],
-    [],
-    ['الكود','اسم التركيبة','النوع','الفئة','الوحدة','عدد المكونات','الإجمالي %','ملاحظات','آخر تعديل']
-  ];
-  recipes.forEach(r => {
-    const L = ings(r);
-    sum.push([r.code, r.name, kind(r), r.category || '—', r.unit || 'كجم', L.length,
-      Number(total(r).toFixed(3)), r.notes || '', r.updated_at ? String(r.updated_at).slice(0,10) : '']);
+  const wb = new ExcelJS.Workbook();
+  wb.title = 'تركيبات جاناشتي بلس — كل ريسيبي في شيت';
+  const sumHeaders = ['الكود', 'اسم التركيبة', 'النوع', 'الفئة', 'الوحدة', 'مكونات', 'ملحقات', 'الإجمالي %', 'آخر تعديل'];
+  const sumRows = recipes.map(r => {
+    const base = collectAllIngredients(r);
+    const addsList = additivesAsIngredients((STATE.recipes.additives || []).filter(a => additiveApplies(a, r)));
+    const tot = base.reduce((a,i)=>a+pct(i),0) + addsList.reduce((a,i)=>a+pct(i),0);
+    return [r.code || '', r.name || '', r.type || '—', r.category || '—', r.unit || 'كجم', base.length, addsList.length, Number(tot.toFixed(3)), r.updated_at ? String(r.updated_at).slice(0,10) : ''];
   });
-  const ws1 = XLSX.utils.aoa_to_sheet(sum);
-  ws1['!cols'] = [{wch:9},{wch:34},{wch:12},{wch:14},{wch:8},{wch:13},{wch:11},{wch:40},{wch:12}];
-  ws1['!merges'] = [{ s:{r:0,c:0}, e:{r:0,c:8} }];
-  ws1['!rtl'] = true; ws1['!freeze'] = { xSplit:0, ySplit:4 };
-  ws1['!autofilter'] = { ref: XLSX.utils.encode_range({ s:{r:3,c:0}, e:{r:sum.length-1,c:8} }) };
-  XLSX.utils.book_append_sheet(wb, ws1, 'الملخص');
-
-  /* شيت لكل ريسيبي */
+  decSheet(wb, 'الملخص', {
+    title:'جاناشتي بلس — كل ريسيبي في شيت مستقل',
+    subtitle:'تاريخ التصدير: ' + stamp + ' | عدد التركيبات: ' + recipes.length,
+    headers:sumHeaders, rows:sumRows, widths:[9,36,12,14,8,10,10,12,12], landscape:true
+  });
+  const used = new Set(['الملخص']);
   recipes.forEach((r, ri) => {
-    const L = ings(r);
+    const base = collectAllIngredients(r);
+    const addsList = additivesAsIngredients((STATE.recipes.additives || []).filter(a => additiveApplies(a, r)));
     const ords = orders.filter(o => o.recipe_id === r.id || o.code === r.code);
-    const head = ['#', 'المكوّن', 'الفئة', 'النسبة %', 'لكل 1 كجم'];
-    ords.forEach(o => head.push('#' + o.number + ' (' + String(o.date || '').slice(5) + ') — ' + (Number(o.quantity) || 0) + ' ' + (o.unit || 'كجم')));
-    const rows = [
-      ['تركيبة ' + (r.code || '') + ' — ' + (r.name || '')],
-      ['النوع: ' + kind(r) + ' | الفئة: ' + (r.category || '—') + ' | الوحدة: ' + (r.unit || 'كجم') + ' | المكونات: ' + L.length + ' | الإجمالي: ' + Number(total(r).toFixed(3)) + '%'],
-      [], head
-    ];
-    L.forEach((i, idx) => {
-      const row = [idx + 1, inm(i), i.cat || '—', pct(i), Number((pct(i) / 100).toFixed(5))];
-      ords.forEach(o => row.push(Number((pct(i) / 100 * Number(o.quantity || 0)).toFixed(3))));
+    const isBase = isBaseQtyMode(r);
+    const headers = ['#', 'المكوّن', 'الفئة', 'النسبة %', 'النسبة الفعلية %'];
+    ords.forEach(o => headers.push('#' + o.number + ' (' + String(o.date || '').slice(5) + ') — ' + (Number(o.quantity) || 0) + ' ' + (o.unit || 'كجم')));
+    const baseTot = base.reduce((a,i)=>a+pct(i),0);
+    const grandTot = baseTot + addsList.reduce((a,i)=>a+pct(i),0);
+    const rows = [];
+    base.forEach((i, idx) => {
+      const p = pct(i);
+      const row = [idx + 1, i.name || i.n || '', i.cat || '—', p, pct(i) && grandTot > 0 ? Number((p / grandTot * 100).toFixed(2)) : 0];
+      ords.forEach(o => row.push(Number((p / 100 * Number(o.quantity || 0)).toFixed(6))));
       rows.push(row);
     });
-    const tr = ['', '', 'الإجمالي', Number(total(r).toFixed(3)), 1];
-    ords.forEach(o => tr.push(Number((total(r) / 100 * Number(o.quantity || 0)).toFixed(3))));
+    const baseRowIdx = rows.length;
+    const tr = ['', 'الإجمالي الأساسي', '', Number(baseTot.toFixed(4)), baseTot > 0 ? 100 : 0];
+    ords.forEach(o => tr.push(Number((baseTot / 100 * Number(o.quantity || 0)).toFixed(6))));
     rows.push(tr);
-    rows.push([]);
-    const nr = new Array(head.length).fill(''); nr[0] = 'ملاحظات التركيبة'; nr[1] = r.notes || ''; rows.push(nr);
-    const kr = new Array(head.length).fill(''); kr[0] = 'الموضوع فعليًا في الكونش';
-    ords.forEach((o, oi) => { kr[5 + oi] = o.konshActual || '—'; });
-    rows.push(kr);
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{wch:5},{wch:32},{wch:16},{wch:12},{wch:12}].concat(ords.map(() => ({wch:24})));
-    ws['!rtl'] = true; ws['!freeze'] = { xSplit:0, ySplit:4 };
-    XLSX.utils.book_append_sheet(wb, ws, safeName((r.code || 'R' + ri) + '_' + (r.name || ''), ri));
+    addsList.forEach(i => {
+      const p = pct(i);
+      const row = [rows.length, (i.name || '') + ' (ملحق)', 'ملحق', p, grandTot > 0 ? Number((p / grandTot * 100).toFixed(2)) : 0];
+      ords.forEach(o => row.push(Number((p / 100 * Number(o.quantity || 0)).toFixed(6))));
+      rows.push(row);
+    });
+    const tr2 = ['', 'الإجمالي الكلي (أساسي + ملحقات)', '', Number(grandTot.toFixed(4)), 100];
+    ords.forEach(o => tr2.push(Number((grandTot / 100 * Number(o.quantity || 0)).toFixed(6))));
+    rows.push(tr2);
+    const kr = new Array(Math.max(headers.length, 5)).fill('');
+    kr[0] = 'الموضوع فعليًا في الكونش';
+    ords.forEach((o, oi) => { kr[5 + oi] = o.konshActual || ''; });
+    const ws = decSheet(wb, decTruncSheetName((r.code || ('R'+ri)) + '_' + (r.name || ''), 'R' + ri), {
+      title:'تركيبة ' + (r.code || '') + ' — ' + (r.name || ''),
+      subtitle:'النوع: ' + (r.type || '—') + ' | الفئة: ' + (r.category || '—') + ' | الوحدة: ' + (r.unit || 'كجم') + (isBase ? ' | نظام الأساس' : '') + ' | المكونات: ' + base.length + (addsList.length ? ' + ملحقات: ' + addsList.length : '') + ' | الإجمالي: ' + Number(grandTot.toFixed(4)) + '%',
+      headers, rows, widths:[6,34,16,12,14].concat(ords.map(() => 20)),
+      landscape: ords.length >= 2,
+      notes:[
+        { label:'ملاحظات التركيبة', value: r.notes || '' },
+        { label:'الموضوع فعليًا في الكونش', value: ords.map(o => ('#'+o.number+': '+(o.konshActual||''))).filter(x=>!/:\\s*$/.test(x)).join(' | '), actual:true }
+      ]
+    });
+    used.add(ws.name);
+    [4 + baseRowIdx + 1, 4 + rows.length].forEach(rr => {
+      for (let c=1;c<=headers.length;c++){ const cell = ws.getCell(rr,c); cell.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.total} }; cell.font = { name:'Calibri', size:11, bold:true, color:{argb:'FF17110D'} }; }
+    });
+    // خلية الكونش الصفرا الاولى في صف الملاحظات الاخير
+    const lastNoteRow = 4 + rows.length + 2 + 1;
+    const kc = ws.getCell(lastNoteRow, 1);
+    kc.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.actual} };
+    const kv = ws.getCell(lastNoteRow, 2);
+    kv.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FF'+DEC_XL.actual} };
   });
-
-  writeA4Workbook(wb, `تركيبات_جاناشتي_بلس_${new Date().toISOString().slice(0,10)}.xlsx`);
-  toast(`✅ تم تصدير ${recipes.length} ريسيبي — كل ريسيبي في شيت مستقل`, 'success');
+  if (await decDownloadWorkbook(wb, `تركيبات_جاناشتي_بلس_${new Date().toISOString().slice(0,10)}.xlsx`)) toast(`✅ تم تصدير ${recipes.length} ريسيبي — كل ريسيبي في شيت مستقل`, 'success');
 };
 // ===== تصدير كل التركيبات PDF: ملف واحد شامل =====
 // ================= PRO SYSTEM v8: واجهة مركز الاحتراف =================
@@ -10641,12 +10784,16 @@ window.exportAllRecipesPDF = async function() {
   const sections = recipes.map((r, idx) => {
     const base = baseOf(r), adds = addsOf(r);
     const bt = base.reduce((s, i) => s + pct(i), 0), at = adds.reduce((s, x) => s + addPct(x), 0);
-    const brows = base.map((i, n) => `<tr><td>${n + 1}</td><td class="nm">${esc(i.name || i.n || '')}</td><td>${esc(i.cat || '—')}</td><td class="pct">${fmt(pct(i), 3)}%</td><td>${fmt(pct(i), 3)} كجم</td></tr>`).join('');
-    const arows = adds.map(a => `<tr><td class="nm">${esc(a.name)} <span class="addtag">ملحق</span></td><td>${esc(a.value)} ${esc(a.unit)}</td><td>${fmt(addPct(a), 3)}%</td><td>${a.unit === '%' ? fmt(addPct(a), 3) + ' كجم/100كجم' : fmt(Number(a.value) || 0, 3) + ' جم/كجم × الإنتاج'}</td><td style="text-align:right;font-size:10px;">${esc(a.note || '')}</td></tr>`).join('');
+    const brows = base.map((i, n) => {
+      const p = pct(i);
+      const ap = bt > 0 ? (p / bt * 100) : 0;
+      return `<tr><td>${n + 1}</td><td class="nm">${esc(i.name || i.n || '')}</td><td>${esc(i.cat || '—')}</td><td class="pct">${fmt(p, p>0&&p<0.01?4:2)}%</td><td class="act">${fmt(ap, ap>0&&ap<0.01?4:2)}%</td></tr>`;
+    }).join('');
+    const arows = adds.map(a => `<tr><td class="nm">${esc(a.name)} <span class="addtag">ملحق</span></td><td>${esc(a.value)} ${esc(a.unit)}</td><td>${fmt(addPct(a), 3)}%</td><td>${a.unit === '%' ? fmt(addPct(a), 3) + ' %' : fmt(Number(a.value) || 0, 3) + ' جم/كجم × الإنتاج'}</td><td style="text-align:right;font-size:10px;">${esc(a.note || '')}</td></tr>`).join('');
     const jar = Number(r.jarSize || r.size || r.jar_size_g) || 0;
     const qc = lt(r.qualityChecks), st = lt(r.productionSteps);
-    return `<section class="recipe"${idx ? ' style="break-before:page;"' : ''}><div class="rhead"><div><h2>${esc(r.name)}</h2><div class="badges"><span class="badge">${esc(r.code)}</span><span class="badge gray">النوع: ${esc(r.type || '—')}</span>${r.productKind === 'both' ? '<span class="badge gray">🫙+🧪 نهائي + وسيط</span>' : ''}<span class="badge gray">الفئة: ${esc(r.category || '—')}</span><span class="badge gray">الوحدة: ${esc(r.unit || 'كجم')}</span>${jar ? `<span class="badge gray">برطمان ${jar} جم</span>` : ''}</div></div><div class="rtotal"><div class="l">الإجمالي الكلي</div><div class="v">${fmt(bt + at, 2)}%</div><div class="l">أساسي ${fmt(bt, 2)}% + ملحقات ${fmt(at, 3)}%</div></div></div>`
-      + `<h3>المكونات الأساسية (لكل 100 كجم)</h3><table><thead><tr><th>#</th><th>المكون</th><th>المجموعة</th><th>النسبة</th><th>لكل 100 كجم</th></tr></thead><tbody>${brows}<tr class="tot"><td colspan="3" style="text-align:right;">إجمالي الأساسي</td><td colspan="2">${fmt(bt, 2)}%</td></tr></tbody></table>`
+    return `<section class="recipe" style="break-before:page;page-break-before:always;break-inside:avoid-page;"><div class="rhead"><div><h2>${esc(r.code)} — ${esc(r.name)}</h2><div class="badges"><span class="badge">${esc(r.code)}</span><span class="badge gray">النوع: ${esc(r.type || '—')}</span>${r.productKind === 'both' ? '<span class="badge gray">🫙+🧪 نهائي + وسيط</span>' : ''}<span class="badge gray">الفئة: ${esc(r.category || '—')}</span><span class="badge gray">الوحدة: ${esc(r.unit || 'كجم')}</span>${jar ? `<span class="badge gray">برطمان ${jar} جم</span>` : ''}</div></div><div class="rtotal"><div class="l">النسبة الفعلية / التركيبة</div><div class="v">100.00%</div><div class="l">تركيبة ${fmt(bt, 2)}% + ملحقات ${fmt(at, 2)}%</div></div></div>`
+      + `<h3>المكونات الأساسية</h3><table><thead><tr><th>#</th><th>المكون</th><th>المجموعة</th><th>نسبة التركيبة %</th><th>النسبة الفعلية %</th></tr></thead><tbody>${brows}<tr class="tot"><td colspan="3" style="text-align:right;">الإجمالي الفعلي للمكونات</td><td>${fmt(bt, 2)}%</td><td style="background:#E6F4EA!important;color:#137333!important;">100.00%</td></tr></tbody></table>`
       + (adds.length ? `<h3>الملحقات التلقائية لهذه التركيبة</h3><table><thead><tr><th>الملحق</th><th>القيمة</th><th>مكافئ %</th><th>الكمية العملية</th><th>ملاحظة</th></tr></thead><tbody>${arows}<tr class="tot"><td colspan="2" style="text-align:right;">إجمالي الملحقات</td><td colspan="3">${fmt(at, 3)}%</td></tr></tbody></table>` : '')
       + (st.length ? `<div class="notes"><b>خطوات الإنتاج:</b><br>${st.map((s, n) => `${n + 1}. ${esc(s)}`).join('<br>')}</div>` : '')
       + (qc.length ? `<div class="notes"><b>فحوصات الجودة:</b><br>${qc.map((s, n) => `${n + 1}. ${esc(s)}`).join('<br>')}</div>` : '')
@@ -10655,156 +10802,291 @@ window.exportAllRecipesPDF = async function() {
   }).join('');
   const base = pdfAppBaseHref();
   const baseTag = base ? '<base href="' + base + '">' : '';
-  const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">${baseTag}<meta name="color-scheme" content="light only"><title>كل تركيبات جاناشتي بلس</title><link href="vendor/fonts.css" rel="stylesheet"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Tajawal',Tahoma,sans-serif;padding:12mm;color:#1c1206;font-size:12px}.no-print{position:fixed;top:10px;left:10px;z-index:100}.no-print button{background:#FE2C55;color:#fff;border:0;padding:10px 20px;border-radius:10px;font-family:inherit;font-weight:800;cursor:pointer;margin:4px}@media print{.no-print{display:none!important}body{padding:8mm}@page{size:A4 portrait;margin:10mm}*{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}}.cover{background:#161823;color:#fff;text-align:center;border:none;border-bottom:6px solid #FE2C55;border-radius:16px;padding:22px 18px;margin-bottom:14px}.cover h1{color:#fff;font-size:28px;font-weight:900}.cover .sub{color:#C7C9D1;margin-top:3px}table{width:100%;border-collapse:collapse;border:1px solid #E7E7EA;margin:6px 0 12px}thead tr{background:#161823;color:#fff}th{padding:6px;font-size:11.5px}td{padding:4.5px 8px;text-align:center;font-size:11.5px;border-bottom:1px solid #F0E6D5}tbody tr:nth-child(even) td{background:#F6F6F8}.nm{text-align:right;font-weight:700}.pct{font-weight:800;color:#D81B45}.tot td{background:#FFE3E9!important;font-weight:900}.recipe h2{font-size:21px;font-weight:900}.recipe h3{font-size:13px;font-weight:800;background:#161823;color:#fff;border-right:6px solid #FE2C55;padding:6px 10px;border-radius:8px;margin:12px 0 4px}.rhead{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;border-bottom:2.5px solid #161823;padding-bottom:9px}.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.badge{background:#FE2C55;color:#fff;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:700}.badge.gray{background:#FBF7EF;color:#7a5028;border:1px solid #D4C5A9}.rtotal{border:2px solid #FE2C55;background:#FFF1F4;border-radius:10px;padding:6px 16px;text-align:center;min-width:140px}.rtotal .l{font-size:10px;color:#7a5a34;font-weight:700}.rtotal .v{font-size:22px;font-weight:900}.addtag{background:#0E7C86;color:#fff;font-size:9.5px;font-weight:800;padding:1px 7px;border-radius:8px}.notes{margin-top:10px;padding:9px 12px;background:#F6F6F8;border:1px dashed #C9C9D1;border-radius:8px;font-size:11.5px;line-height:1.65}.rfoot{margin-top:12px;padding-top:7px;border-top:1px solid #E3D3B8;text-align:center;font-size:10px;color:#93765A}tr{page-break-inside:avoid}</style></head><body><div class="cover"><h1>🍫 كل تركيبات جاناشتي بلس</h1><div class="sub">ملف شامل: مكونات أساسية + ملحقات تلقائية + خطوات وجودة وملاحظات لكل تركيبة</div><div class="sub">عدد التركيبات: ${recipes.length} • ${new Date().toLocaleDateString('ar-EG-u-nu-latn')}</div></div><h3 style="font-size:14px;font-weight:900;">فهرس التركيبات</h3><table><thead><tr><th>الكود</th><th>التركيبة</th><th>النوع</th><th>الفئة</th><th>مكونات</th><th>ملحقات</th><th>أساسي %</th><th>كلي %</th></tr></thead><tbody>${idxRows}</tbody></table>${sections}</body></html>`;
+  const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">${baseTag}<meta name="color-scheme" content="light only"><title>كل تركيبات جاناشتي بلس</title><link href="vendor/fonts.css" rel="stylesheet"><style>*{margin:0;padding:0;box-sizing:border-box;letter-spacing:0!important;word-spacing:0!important}body{font-family:'Cairo','Segoe UI',Tahoma,sans-serif;padding:7mm;color:#1F1612;font-size:11px}.no-print{position:fixed;top:10px;left:10px;z-index:100}.no-print button{background:#4A2E21;color:#fff;border:0;padding:10px 20px;border-radius:10px;font-family:inherit;font-weight:800;cursor:pointer;margin:4px}@media print{.no-print{display:none!important}body{padding:6mm}@page{size:A4 portrait;margin:7mm}*{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}}.cover{background:#2B1B14;color:#fff;text-align:center;border:none;border-bottom:5px solid #B88642;border-radius:10px;padding:16px 18px;margin-bottom:12px}.cover h1{color:#fff;font-size:24px;font-weight:900}.cover .sub{color:#F1E5D5;margin-top:3px}table{width:100%;border-collapse:collapse;border:1px solid #DFD5C9;margin:6px 0 10px}thead tr{background:#4A2E21;color:#fff}th{padding:5.5px;font-size:11px;border-bottom:2px solid #B88642}td{padding:4px 7px;text-align:center;font-size:11px;border-bottom:1px solid #DFD5C9}tbody tr:nth-child(even) td{background:#FAF6F1}.nm{text-align:right;font-weight:700}.pct{font-weight:700;color:#1F1612}.act{font-weight:800;color:#4A2E21}.tot td{background:#F1E5D5!important;color:#2B1B14!important;font-weight:900;border-top:1.5px solid #4A2E21;border-bottom:2px solid #2B1B14}.recipe h2{font-size:19px;font-weight:900;color:#2B1B14}.recipe h3{font-size:12px;font-weight:800;background:#4A2E21;color:#fff;border-right:5px solid #B88642;padding:5px 10px;border-radius:5px;margin:10px 0 4px}.rhead{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;border-bottom:3px solid #B88642;padding-bottom:8px}.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}.badge{background:#2B1B14;color:#fff;padding:2px 10px;border-radius:10px;font-size:10.5px;font-weight:800}.badge.gray{background:#FAF6F1;color:#4A2E21;border:1px solid #DFD5C9}.rtotal{border:2px solid #B88642;background:#FAF6F1;border-radius:8px;padding:5px 14px;text-align:center;min-width:140px}.rtotal .l{font-size:9.5px;color:#6B5E56;font-weight:700}.rtotal .v{font-size:20px;font-weight:900;color:#137333}.addtag{background:#1E5F63;color:#fff;font-size:9px;font-weight:800;padding:1px 7px;border-radius:6px}.notes{margin-top:8px;padding:8px 11px;background:#FAF6F1;border:1px solid #DFD5C9;border-right:4px solid #B88642;border-radius:6px;font-size:11px;line-height:1.55}.rfoot{margin-top:10px;padding-top:6px;border-top:1px dashed #DFD5C9;text-align:center;font-size:9.5px;color:#6B5E56}tr{page-break-inside:avoid}</style></head><body><div class="cover"><h1>🍫 كل تركيبات جاناشتي بلس</h1><div class="sub">ملف شامل: مكونات أساسية + ملحقات تلقائية + خطوات وجودة وملاحظات لكل تركيبة</div><div class="sub">عدد التركيبات: ${recipes.length} • ${new Date().toLocaleDateString('ar-EG-u-nu-latn')}</div></div><h3 style="font-size:14px;font-weight:900;">فهرس التركيبات</h3><table><thead><tr><th>الكود</th><th>التركيبة</th><th>النوع</th><th>الفئة</th><th>مكونات</th><th>ملحقات</th><th>أساسي %</th><th>كلي %</th></tr></thead><tbody>${idxRows}</tbody></table>${sections}</body></html>`;
   await downloadPDFFromHTML(html, pdfCleanName(`كل_التركيبات_${new Date().toISOString().slice(0,10)}`, 'recipes.pdf'));
 };
 
 // ===== تصدير أمر إنتاج لـ PDF (تنزيل مباشر — نسخة المهندس في صفحة A4 واحدة) =====
-async function buildOrderPDFHTML(id, mode) {
-  mode = mode || 'eng';
-  const both = mode === 'both' || mode === 'all';
+/* ===== مولّد الطباعة الرسمي الموحّد: كل مستند ورقة A4 واحدة لوحده =====
+   إذن الصرف / نسخة العامل / نسخة المهندس — نفس الناتج في الطباعة المباشرة وPDF */
+function officialStageShort(nm){
+  nm = String(nm || '');
+  const isOilBinder = ['رابط الزيت', 'Oil Binder', 'oil binder', 'أويل بندر', 'اويل بندر', 'هيمونة', 'هيمونه'].some(k => nm.includes(k));
+  const isEry = ['اريثريتول', 'إريثريتول', 'ايرثريتول', 'أريثيرتول', 'ايرثيرتول', 'اريثيرتول', 'إريثيريتول'].some(k => nm.includes(k));
+  const isSugar = !isEry && ['سكر', 'ستيفيا', 'محلي', 'سكرالوز'].some(k => nm.includes(k));
+  const isFat = !isOilBinder && !isSugar && ['زيت', 'بديل زبدة', 'زبدة', 'كوكوماس'].some(k => nm.includes(k));
+  const isEmul = ['ليثيسين', 'PGPR', 'سيليكا'].some(k => nm.includes(k));
+  if (isOilBinder) return '⑤ هيمونة/أويل بيندر — قبل غلق الكونش بساعة';
+  if (isEry) return '④ إريثريتول مطحون — على نِسَب أخيرًا';
+  if (isSugar) return '④ سكر/محلي — على نِسَب (شوية شوية)';
+  if (isFat) return '① دهون (زبدة/سبريد)';
+  if (isEmul) return /PGPR/i.test(nm) ? '② مستحلب (PGPR)' : '② مستحلب (ليثيسين)';
+  if (/ملح/.test(nm)) return '③ ملح';
+  return '③ ' + classifyIngName(nm);
+}
+function officialOrderData(id){
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return null;
-  printOrder(id);
-  const ov = document.getElementById('printOverlay');
-  if (!ov || window.__currentPrintOrder !== o) return null;
-  const inner = ov.innerHTML;
+  const r = orderRecipe(o);
+  if (!r) return null;
+  const qty = Number(o.quantity) || 0;
+  const unit = o.unit || 'كجم';
+  const baseMode = isBaseQtyMode(r);
+  const ings = orderedIngredientsWithAdds(r).map(i => {
+    const pct = Number(i.percentage ?? i.pct) || 0;
+    const nm = i.name || i.n || '';
+    return Object.assign({}, i, { name:nm, pct, amt:(pct/100)*qty, stage:officialStageShort(nm) });
+  });
+  const totalPct = ings.reduce((a,i) => a + i.pct, 0);
+  const totalQty = ings.reduce((a,i) => a + i.amt, 0);
+  return { o, r, qty, unit, baseMode, ings, totalPct, totalQty,
+           addsCount: ings.filter(i => i._add).length,
+           baseCount: ings.filter(i => !i._add).length };
+}
+function officialAmtTxt(amt, unit){
+  if (amt > 0 && amt < 0.01) return fmt(amt * 1000, 3) + ' جم';
+  return fmt(amt, 3) + ' ' + esc(unit || 'كجم');
+}
+function officialPctTxt(ing){
+  if (ing._add && ing._addRef && !/%/.test(ing._addRef)) return esc(ing._addRef);
+  const p = Number(ing.pct) || 0;
+  return fmt(p, p > 0 && p < 0.01 ? 6 : 3) + '%';
+}
+function officialAddTag(ing){ return ing._add ? ' <span class="addtag">ملحق</span>' : ''; }
+function officialHeadHTML(d, title, tag){
+  const o = d.o, r = d.r;
+  return '<div class="doc-head"><div class="logo"><img src="logo.svg" alt=""></div>'
+    + '<div><div class="co">شركة جاناشتي بلس لتصنيع الشوكولاتة والسبريد</div>'
+    + '<h1>' + esc(title) + '</h1>'
+    + '<div class="sub">' + esc(r.name) + ' (' + esc(r.code || o.code || '—') + ')</div>'
+    + '<span class="tag">' + esc(tag) + '</span></div>'
+    + '<div class="obox"><div class="olab">رقم الأمر</div><div class="onum">#' + esc(o.number) + '</div><div class="odate">' + esc(o.date || '—') + '</div></div></div>';
+}
+function officialMetaHTML(d, cells){
+  const _cols = cells.length === 6 ? 3 : Math.min(4, cells.length);
+  return '<div class="meta meta' + _cols + '">' + cells.map(c =>
+    '<div class="cell"><div class="lbl">' + esc(c[0]) + '</div><div class="val">' + esc(c[1]) + '</div></div>').join('') + '</div>';
+}
+function officialMetaStd(d){
+  const o = d.o;
+  return officialMetaHTML(d, [
+    ['تاريخ الصب', o.date || '—'], ['LOT', o.lot || '—'], ['BATCH', o.batch || '—'], ['EXP', o.exp || '—'],
+    ['الكونش', o.conching_date || '—'], ['الكمية', fmt(d.qty, 3) + ' ' + d.unit + (d.baseMode ? ' (أساس)' : '')],
+    ['الإجمالي بعد الإضافات', fmt(d.totalQty, 3) + ' ' + d.unit], ['الحالة', o.status || '—']
+  ]);
+}
+function officialFootline(d, kindLabel){
+  return '<div class="footline">Ganachti Plus ERP • أمر #' + esc(d.o.number) + ' • ' + esc(d.r.code || d.o.code || '') + ' • ' + esc(kindLabel) + ' • طُبع في: ' + esc(new Date().toLocaleString('en-GB')) + '</div>';
+}
+function officialSigs(items){
+  return '<div class="sigs">' + items.map(it =>
+    '<div class="sig">' + esc(it[0]) + '<small>' + esc(it[1] || 'الاسم والتوقيع') + '</small></div>').join('') + '</div>';
+}
+function officialKonshBox(d){
+  return '<div class="konsh-box"><div class="kb-lab">📝 الموضوع فعليًا في الكونش / التعديل الفعلي</div><div class="kb-val">' + esc(d.o.konshActual || '') + '</div></div>';
+}
+function officialNotesLines(d){
+  let h = '';
+  if ((d.r.notes || '').trim()) h += '<div class="note-line"><b>ملاحظات التركيبة:</b> ' + esc(d.r.notes) + '</div>';
+  if ((d.o.notes || '').trim()) h += '<div class="note-line"><b>ملاحظات الأمر:</b> ' + esc(d.o.notes) + '</div>';
+  if (d.baseMode) h += '<div class="note-line"><b>نظام الأساس:</b> كمية الأمر = وزن الأساس (' + esc(d.ings[0] ? d.ings[0].name : '') + ' 100%)، وكل النسب والإضافات محسوبة من الأساس وتُضاف فوقه — الإجمالي ' + fmt(d.totalPct, 3) + '% ≈ ' + fmt(d.totalQty, 3) + ' ' + esc(d.unit) + '.</div>';
+  return h;
+}
+function officialListTexts(v){
+  return (v || []).map(x => typeof x === 'string' ? x : (x && (x.title || x.name || x.text || x.step || ''))).filter(Boolean);
+}
+function officialEngineerPage(d){
+  const o = d.o, r = d.r;
+  const rows = d.ings.map((ing, idx) =>
+    '<tr><td>' + (idx + 1) + '</td>'
+    + '<td><b>' + esc(ing.name) + '</b>' + officialAddTag(ing) + '</td>'
+    + '<td class="stage">' + esc(ing.stage) + '</td>'
+    + '<td class="pct">' + officialPctTxt(ing) + '</td>'
+    + '<td class="amt">' + officialAmtTxt(ing.amt, d.unit) + '</td>'
+    + '<td class="actual"></td>'
+    + '<td class="chk"><span class="box"></span></td></tr>').join('');
+  const totalRow = '<tr class="total"><td></td><td>الإجمالي' + (d.baseMode ? ' (100% أساس + إضافات)' : '') + '</td><td></td>'
+    + '<td class="pct">' + fmt(d.totalPct, 3) + '%</td><td class="amt">' + fmt(d.totalQty, 3) + ' ' + esc(d.unit) + '</td>'
+    + '<td class="actual">' + esc(o.konshActual || '') + '</td><td></td></tr>';
+  const rules = ((typeof buildManufacturingRules === 'function') && (r.category || '') !== 'مربى' && !String(r.name || '').includes('مربى')) ? buildManufacturingRules(r, d.qty) : '';
+  const qList = officialListTexts(r.qualityChecks);
+  const pList = officialListTexts(r.packagingSteps);
+  const effQ = qList.length ? qList : [
+    'حرارة التيمبر: 28-32°م (دارك) / 27-29°م (ميلك)', 'اختبار snap بعد التبريد للتأكد من القوام',
+    'فحص اللون والطعم على عينة', 'وزن عشوائي للتحقق من المطابقة'];
+  const effP = pList.length ? pList : [
+    'إحكام غلق العبوة فورًا بعد التعبئة', 'طباعة التاريخ + LOT + BATCH + EXP بوضوح',
+    'تجنب التعرض المباشر للضوء', 'حرارة التغليف: 18-22°م، رطوبة أقل من 60%'];
+  const team = [['المسؤول', o.operator], ['الصانع', o.prod_maker], ['الوزّان', o.prod_weigher], ['الجودة', o.qa_operator]]
+    .filter(x => (x[1] || '').trim()).map(x => '<span>' + esc(x[0]) + ': ' + esc(x[1]) + '</span>').join('');
+  const fit =
+    officialHeadHTML(d, 'أمر إنتاج رسمي', '🛠 نسخة المهندس')
+    + officialMetaStd(d)
+    + '<table><thead><tr><th style="width:4%">#</th><th style="width:22%">المكوّن</th><th style="width:19%">مرحلة الإضافة</th>'
+    + '<th style="width:11%">النسبة</th><th style="width:14%">الكمية المطلوبة</th><th style="width:24%">الموضوع فعليًا في الكونش</th><th style="width:6%">تم</th></tr></thead><tbody>'
+    + rows + totalRow + '</tbody></table>'
+    + officialKonshBox(d)
+    + (rules
+      ? '<div class="cols2"><div><div class="sect">⚙️ قواعد التصنيع التطبيقية</div><div class="rules">' + rules + '</div></div>'
+        + '<div><div class="sect">🛡 فحوصات الجودة</div><ul class="mini">' + effQ.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
+        + '<div class="sect">📦 التغليف والتعبئة</div><ul class="mini">' + effP.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>'
+      : '<div class="cols2"><div><div class="sect">🛡 فحوصات الجودة</div><ul class="mini">' + effQ.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>'
+        + '<div><div class="sect">📦 التغليف والتعبئة</div><ul class="mini">' + effP.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>')
+    + officialNotesLines(d)
+    + (team ? '<div class="team">' + team + '</div>' : '');
+  const foot = officialSigs([['توقيع مسؤول الإنتاج', o.operator || 'الاسم والتوقيع'], ['توقيع مسؤول الجودة', o.qa_operator || 'الاسم والتوقيع'], ['ختم الإدارة', '']]) + officialFootline(d, 'نسخة المهندس');
+  return '<section class="doc-page"><div class="doc-fit">' + fit + '</div><div class="doc-foot">' + foot + '</div></section>';
+}
+function officialWorkerPage(d){
+  const groups = [];
+  d.ings.forEach(ing => {
+    const last = groups[groups.length - 1];
+    if (last && last.stage === ing.stage) last.items.push(ing);
+    else groups.push({ stage: ing.stage, items: [ing] });
+  });
+  const steps = groups.map((g, gi) =>
+    '<div class="step"><div class="snum">' + (gi + 1) + '</div><div class="sbody"><div class="stitle">' + esc(g.stage) + '</div>'
+    + g.items.map(ing => '<div class="sline"><span class="sname">' + esc(ing.name) + officialAddTag(ing) + '</span><span class="samt">' + officialAmtTxt(ing.amt, d.unit) + '</span><span class="schk"><span class="box"></span> اتوزن&nbsp;&nbsp;<span class="box"></span> اتضاف</span></div>').join('')
+    + '</div></div>').join('');
+  const fit =
+    officialHeadHTML(d, 'أمر إنتاج', 'نسخة العامل — كارت التشغيل بالمراحل')
+    + officialMetaStd(d)
+    + steps
+    + '<div class="big-total"><span>إجمالي الباتش (شامل الملحقات)</span><span>' + fmt(d.totalQty, 3) + ' ' + esc(d.unit) + '</span></div>'
+    + officialNotesLines(d);
+  const foot = officialSigs([['صنع الباتش', 'الاسم والتوقيع'], ['وقت البدء / الانتهاء', '__ : __ / __ : __'], ['المراجعة النهائية', 'الاسم والتوقيع']]) + officialFootline(d, 'نسخة العامل');
+  return '<section class="doc-page"><div class="doc-fit">' + fit + '</div><div class="doc-foot">' + foot + '</div></section>';
+}
+function officialVoucherPage(d){
+  const o = d.o;
+  let dayName = '';
+  try { if (o.date) dayName = new Date(o.date + 'T00:00:00').toLocaleDateString('ar-EG', { weekday:'long' }); } catch(e){}
+  const rows = d.ings.map((ing, idx) => {
+    const isGram = ing.amt > 0 && ing.amt < 0.01;
+    return '<tr><td>' + (idx + 1) + '</td><td><b>' + esc(ing.name) + '</b>' + officialAddTag(ing) + '</td>'
+      + '<td>' + (isGram ? 'جم' : esc(d.unit)) + '</td>'
+      + '<td class="amt">' + (isGram ? fmt(ing.amt * 1000, 3) : fmt(ing.amt, 3)) + '</td>'
+      + '<td class="lotcell"></td><td class="stage">' + esc(ing.stage) + '</td></tr>';
+  }).join('');
+  const totalRow = '<tr class="total"><td></td><td>إجمالي المنصرف لهذا الأمر</td><td>' + esc(d.unit) + '</td><td class="amt">' + fmt(d.totalQty, 3) + '</td><td></td><td></td></tr>';
+  const fit =
+    officialHeadHTML(d, 'إذن صرف مخزن الخامات', 'إذن صرف رقمي SR-' + (o.number ?? '—'))
+    + officialMetaHTML(d, [
+        ['رقم إذن الصرف', 'SR-' + (o.number ?? '—')], ['التاريخ', (o.date || '—') + (dayName ? ' — ' + dayName : '')], ['القسم', 'الإنتاج'],
+        ['المخزن', 'مخزن الخامات'], ['أمر الإنتاج', '#' + (o.number ?? '—')], ['الريسيبي', (d.r.code || '') + ' — ' + d.r.name]
+      ])
+    + '<table><thead><tr><th style="width:5%">#</th><th style="width:27%">الصنف</th><th style="width:9%">الوحدة</th>'
+    + '<th style="width:15%">الكمية المنصرفة</th><th style="width:22%">رقم التشغيلة / اللوط</th><th style="width:22%">ملاحظات</th></tr></thead><tbody>'
+    + rows + totalRow + '</tbody></table>'
+    + officialNotesLines(d);
+  const foot = officialSigs([['المستلم', 'الاسم والتوقيع'], ['أمين المخزن', 'الاسم والتوقيع'], ['إدارة الجودة', 'الاسم والتوقيع']])
+    + '<div class="foot-note">الكميات محسوبة تلقائيًا من تركيبة الأمر + الملحقات' + (d.baseMode ? ' (نظام الأساس: النسب من وزن الأساس)' : '') + '. تُخصم من المخزن عند الصرف الفعلي — يُكتب رقم اللوط لكل صنف عند الاستلام.</div>'
+    + officialFootline(d, 'إذن صرف الخامات');
+  return '<section class="doc-page"><div class="doc-fit">' + fit + '</div><div class="doc-foot">' + foot + '</div></section>';
+}
+const OFFICIAL_PRINT_CSS = `
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{background:#fff;color:#17110D;font-family:'Tajawal','IBM Plex Sans Arabic','Cairo',sans-serif}
+@page{size:A4 portrait;margin:0}
+.doc-page{width:210mm;height:296.8mm;padding:9mm 10mm;display:flex;flex-direction:column;page-break-after:always;break-after:page;overflow:hidden;background:#fff}
+.doc-page:last-child{page-break-after:auto;break-after:auto}
+.doc-fit{flex:0 1 auto}
+.doc-foot{margin-top:auto}
+.doc-head{display:flex;gap:12px;align-items:center;border-bottom:2.5px solid #2C1200;padding-bottom:8px}
+.logo{width:58px;height:58px;flex:0 0 58px}.logo img{width:100%;height:100%;object-fit:contain;display:block}
+.co{font-size:11px;color:#7a5028;font-weight:700}
+.doc-head h1{font-size:23px;line-height:1.15;color:#2C1200}
+.doc-head .sub{font-size:13px;font-weight:800}
+.tag{display:inline-block;background:#2C1200;color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:2px 10px;margin-top:3px}
+.obox{margin-inline-start:auto;text-align:center;border:2px solid #2C1200;border-radius:10px;padding:5px 14px;min-width:98px}
+.olab{font-size:10px;font-weight:700;color:#7a5028}.onum{font-size:24px;font-weight:900;line-height:1.1}.odate{font-size:11px;font-weight:700}
+.meta{display:grid;border:1.5px solid #2C1200;border-radius:8px;overflow:hidden;margin:8px 0}
+.meta4{grid-template-columns:repeat(4,1fr)}.meta3{grid-template-columns:repeat(3,1fr)}
+.meta .cell{padding:5px 8px;background:#FBF7F0;border-bottom:1px solid #CBBFA9;border-inline-end:1px solid #CBBFA9}
+.meta4 .cell:nth-last-child(-n+4){border-bottom:0}.meta3 .cell:nth-last-child(-n+3){border-bottom:0}
+.meta4 .cell:nth-child(4n),.meta3 .cell:nth-child(3n){border-inline-end:0}
+.lbl{font-size:10px;color:#7a5028;font-weight:700}.val{font-size:13px;font-weight:800;margin-top:1px}
+table{width:100%;border-collapse:collapse;border:1.5px solid #2C1200;font-size:12px}
+thead th{background:#2C1200;color:#FCE9C8;padding:5px 6px;font-size:11.5px;text-align:center}
+td{padding:4px 6px;border-bottom:1px solid #D8CBB2;border-inline-end:1px solid #EDE3D3;vertical-align:middle}
+td:last-child{border-inline-end:0}
+tbody tr:nth-child(even) td{background:#FBF7F0}
+.amt{font-weight:900;white-space:nowrap;font-size:13px;text-align:center}
+.pct{text-align:center;font-weight:700;white-space:nowrap}
+.stage{font-size:10.5px;font-weight:700;color:#6B4423}
+.chk{text-align:center;font-size:14px}
+.addtag{font-size:9px;font-weight:800;background:#FFF3D6;color:#7a4800;border:1px solid #F59E0B;border-radius:5px;padding:0 5px;white-space:nowrap}
+tr.total td{background:#FFE3E9!important;font-weight:900;border-top:2px solid #2C1200;font-size:13px}
+td.actual{background:#FFFBEB!important;border-inline-start:2px dashed #D97706!important;min-height:26px}
+td.lotcell{background:#FFFBEB!important;min-height:26px}
+.konsh-box{border:1.8px solid #D97706;background:#FEF3C7;border-radius:8px;padding:7px 10px;margin-top:8px}
+.kb-lab{font-weight:900;font-size:12px;color:#92400E}.kb-val{font-size:12px;min-height:22px;margin-top:3px;white-space:pre-wrap}
+.sect{background:#2C1200;color:#fff;font-size:12px;font-weight:900;border-radius:6px;padding:4px 9px;margin:8px 0 5px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.rules .mfg-box{border:1.2px solid #2C1200;border-radius:6px;padding:4px 7px;margin-bottom:4px;font-size:11px!important;line-height:1.3!important;background:#fff;color:#17110D!important}
+.rules .mfg-title{font-weight:900;font-size:11.5px!important;margin-bottom:2px;color:#17110D!important}
+.rules .mfg-row{font-size:11px!important;padding:1px 0;color:#17110D!important}
+.rules .mfg-highlight,.rules .mfg-warn{font-size:11px!important;padding:2px 6px;margin-top:2px;background:#FBF7F0;border-radius:4px}
+.rules .section-h{display:none}
+.rules *{color:#17110D}
+.mini{font-size:11px;line-height:1.35;padding-inline-start:16px}.mini li{margin-bottom:2px}
+.note-line{font-size:11.5px;line-height:1.35;background:#FBF7F0;border:1px solid #D8CBB2;border-radius:6px;padding:5px 8px;margin-top:6px}
+.note-line b{color:#2C1200}
+.team{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.team span{background:#EFEAE4;border:1px solid #CBBFA9;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700}
+.sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:14px}
+.sig{border-top:1.8px solid #17110D;padding-top:5px;text-align:center;font-size:12px;font-weight:800}
+.sig small{display:block;font-size:10px;color:#7a5028;font-weight:600;margin-top:2px}
+.foot-note{font-size:10.5px;color:#7a5028;text-align:center;margin-top:7px}
+.footline{margin-top:8px;border-top:1px dashed #CBBFA9;padding-top:4px;text-align:center;font-size:9.5px;color:#7a5028}
+.step{border:1.5px solid #17110D;border-radius:9px;padding:6px 9px;margin-bottom:6px;display:flex;gap:9px;align-items:flex-start}
+.snum{background:#B91C1C;color:#fff;font-weight:900;border-radius:8px;min-width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:16px;flex:0 0 30px}
+.sbody{flex:1;min-width:0}.stitle{font-weight:900;font-size:14px;margin-bottom:3px}
+.sline{display:flex;gap:8px;align-items:center;border-top:1px solid #EDE3D3;padding:3px 0;font-size:12.5px}
+.sname{font-weight:800}.samt{margin-inline-start:auto;font-weight:900;white-space:nowrap}
+.schk{color:#7a5028;font-size:11px;white-space:nowrap}
+.box{display:inline-block;width:12px;height:12px;border:1.5px solid #17110D;border-radius:2px;background:#fff;vertical-align:-1px}
+.big-total{display:flex;justify-content:space-between;background:#FFE3E9;border:1.8px solid #B91C1C;border-radius:8px;padding:7px 12px;font-weight:900;font-size:15px;margin-top:8px}
+@media print{*{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important}}
+`;
+const OFFICIAL_FIT_SCRIPT = "(function(){function fit(){document.querySelectorAll('.doc-page').forEach(function(pg){var f=pg.querySelector('.doc-fit'),foot=pg.querySelector('.doc-foot');if(!f||!foot)return;f.style.zoom='1';var cs=getComputedStyle(pg);var avail=pg.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-foot.offsetHeight-10;var h=f.scrollHeight;var z=h>avail?Math.max(0.5,avail/h):Math.min(1.35,avail/h);f.style.zoom=Math.floor(z*1000)/1000;});}function run(){fit();if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(fit,30);});}setTimeout(fit,350);}if(document.readyState==='complete')run();else window.addEventListener('load',run);})();";
+function buildOfficialOrderHTML(id, types){
+  const d = officialOrderData(id);
+  if (!d) return null;
+  const pages = (types || ['eng']).map(t => t === 'voucher' ? officialVoucherPage(d) : (t === 'worker' ? officialWorkerPage(d) : officialEngineerPage(d))).join('');
   const base = pdfAppBaseHref();
-  const designCls = (ov.className || '').split(/\s+/).filter(c => /^po-[a-e]$/.test(c)).join(' ');
-  const appPrintCss = [...document.querySelectorAll('style')].map(st => st.textContent || '').filter(t => t.includes('#printOverlay')).join('\n');
-  const head = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>أمر إنتاج #${esc(o.number)} — ${esc(o.recipe_name || '')}</title>${base ? `<base href="${base}">` : ''}<link href="vendor/fonts.css" rel="stylesheet"><style>${appPrintCss}</style><style>
-    *{margin:0;padding:0;box-sizing:border-box}
-    html,body{margin:0!important;padding:0!important;background:#fff!important;}
-    #printOverlay{position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff !important;width:auto !important;}
-    #printOverlay .ps-toolbar,#printOverlay .add-row,#printOverlay .del{display:none!important;}
-    #printOverlay .sheet{box-shadow:none!important;}
-    #printOverlay .pdf-page-break{display:block!important;height:0!important;break-after:page!important;page-break-after:always!important;}
-    #printOverlay .page-break{display:none!important;}
-    #printOverlay.voucher-only .worker-sheet,#printOverlay.voucher-only .eng-sheet,#printOverlay.voucher-only .pdf-page-break{display:none!important;}
-    #printOverlay.eng-only .worker-sheet,#printOverlay.eng-only .voucher-sheet,#printOverlay.eng-only .pdf-page-break{display:none!important;}
-    #printOverlay.worker-only .eng-sheet,#printOverlay.worker-only .voucher-sheet,#printOverlay.worker-only .page-break{display:none!important;}
-    #printOverlay .sheet{width:200mm!important;max-width:200mm!important;margin:0 auto!important;}
-    @page{size:A4 portrait;margin:0}
-    #printOverlay td.vv{unicode-bidi:isolate!important;}
-    @media print{*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;}}
-    #printOverlay { font-family: 'Tajawal', 'IBM Plex Sans Arabic', 'Cairo', sans-serif !important; }
-    #printOverlay .sheet { padding: 20px 22px !important; }
-    #printOverlay .wk { font-family: 'Tajawal', 'IBM Plex Sans Arabic', sans-serif !important; line-height: 1.4 !important; }
-    #printOverlay .sheet.eng-sheet { font-family: 'Tajawal', 'IBM Plex Sans Arabic', sans-serif !important; font-size: 13px !important; line-height: 1.4 !important; }
-    #printOverlay .eng-sheet table.ps-tbl td { padding: 3px 6px !important; font-size: 13px !important; }
-    #printOverlay .eng-sheet table.ps-tbl th { padding: 4px 6px !important; font-size: 12px !important; }
-    #printOverlay .eng-sheet .mfg-box { padding: 5px 11px !important; font-size: 13px !important; }
-    #printOverlay .eng-sheet .mfg-rules { gap: 5px !important; }
-    @media print {
-      #printOverlay .sheet, #printOverlay .sheet.eng-sheet { padding: 6mm 5mm !important; max-width: 100% !important; }
-    }
-  </style></head><body>`;
-  const fitCls = mode === 'voucher' ? ' voucher-only' : (mode === 'worker' ? ' worker-only' : (both ? '' : ' eng-only'));
-  const wrapOpen = `<div id="printOverlay" class="${designCls} pfit${fitCls}" style="position:static!important;inset:auto!important;padding:0!important;overflow:visible!important;background:#fff;">`;
-  const wrapClose = '</div></body></html>';
-  const engOverride = `<style>
-    #printOverlay .eng-sheet { font-size:11px !important; line-height:1.32 !important; }
-    #printOverlay .eng-sheet .ps-head { grid-template-columns:58px 1fr auto !important; gap:11px !important; padding-bottom:5px !important; margin-bottom:7px !important; border-bottom-width:2px !important; }
-    #printOverlay .eng-sheet .ps-head .logo-box { width:58px !important; height:58px !important; padding:2px !important; }
-    #printOverlay .eng-sheet .ps-head h1 { font-size:21px !important; line-height:1.1 !important; }
-    #printOverlay .eng-sheet .ps-head .sub { font-size:10.5px !important; }
-    #printOverlay .eng-sheet .ps-head .sub + .sub { font-size:15px !important; padding:1px 9px !important; border-radius:6px !important; }
-    #printOverlay .eng-sheet .copy-tag.eng { font-size:9.5px !important; padding:1px 9px !important; margin-top:2px !important; }
-    #printOverlay .eng-sheet .ps-num { min-width:84px !important; padding:4px 10px !important; border-width:2px !important; border-radius:8px !important; }
-    #printOverlay .eng-sheet .ps-num .num { font-size:23px !important; }
-    #printOverlay .eng-sheet .ps-num .lbl { font-size:9px !important; }
-    #printOverlay .eng-sheet .ps-meta { gap:0 !important; margin-bottom:6px !important; border-width:1px !important; border-radius:6px !important; }
-    #printOverlay .eng-sheet .ps-meta .cell { padding:3px 6px !important; border-width:0.6px !important; }
-    #printOverlay .eng-sheet .ps-meta .lbl { font-size:9px !important; }
-    #printOverlay .eng-sheet .ps-meta .val { font-size:11.5px !important; margin-top:0 !important; }
-    #printOverlay .eng-sheet .rule-box { padding:4px 9px !important; font-size:11px !important; margin-bottom:5px !important; border-radius:6px !important; line-height:1.35 !important; }
-    #printOverlay .eng-sheet .mfg-rules { gap:4px !important; margin:4px 0 !important; }
-    #printOverlay .eng-sheet .mfg-box { padding:4px 9px !important; font-size:11px !important; line-height:1.35 !important; border-radius:6px !important; margin:0 !important; }
-    #printOverlay .eng-sheet .mfg-title { font-size:11.5px !important; padding-bottom:2px !important; margin-bottom:2px !important; }
-    #printOverlay .eng-sheet .mfg-row { font-size:11px !important; padding:1px 0 !important; }
-    #printOverlay .eng-sheet .mfg-highlight, #printOverlay .eng-sheet .mfg-warn { padding:2px 8px !important; font-size:11px !important; margin-top:3px !important; border-radius:5px !important; }
-    #printOverlay .eng-sheet .section-h, #printOverlay .eng-sheet .section-h[style] { font-size:11.5px !important; padding:3px 9px !important; margin:0 0 4px !important; border-radius:5px !important; }
-    #printOverlay .eng-sheet .eng-cols { display:grid !important; grid-template-columns:1fr 1fr 1fr !important; gap:7px !important; align-items:start !important; }
-    #printOverlay .eng-sheet table.ps-tbl { margin-bottom:5px !important; border-radius:6px !important; }
-    #printOverlay .eng-sheet table.ps-tbl th { font-size:10px !important; padding:3px 5px !important; }
-    #printOverlay .eng-sheet table.ps-tbl td { font-size:10.5px !important; padding:2px 5px !important; line-height:1.28 !important; }
-    #printOverlay .eng-sheet table.ps-tbl .ps-amt, #printOverlay .eng-sheet table.ps-tbl .ps-amt strong { font-size:12.5px !important; }
-    #printOverlay .eng-sheet table.ps-tbl .ps-chk { font-size:14px !important; }
-    #printOverlay .eng-sheet table.ps-tbl .ps-stage { font-size:9px !important; }
-    #printOverlay .eng-sheet table.ps-tbl tr.total td { font-size:12px !important; padding:3px 5px !important; }
-    #printOverlay .eng-sheet .ps-list li, #printOverlay .eng-sheet .qc-list li { font-size:10px !important; padding:2px 6px !important; margin-bottom:2px !important; line-height:1.32 !important; }
-    #printOverlay .eng-sheet .notes-box { font-size:10.5px !important; padding:4px 9px !important; line-height:1.4 !important; }
-    #printOverlay .eng-sheet .eng-sum > div { padding:3px !important; border-radius:5px !important; }
-    #printOverlay .eng-sheet .eng-sum > div > div:first-child { font-size:8.5px !important; }
-    #printOverlay .eng-sheet .eng-sum > div > div:last-child { font-size:14px !important; }
-    #printOverlay .eng-sheet .eng-sigs { margin-top:10px !important; gap:12px !important; }
-    #printOverlay .eng-sheet .eng-sigs div[style*="font-size:10px"] { font-size:10px !important; }
-    #printOverlay .eng-sheet .eng-sigs div[style*="font-size:8px"] { font-size:8.5px !important; }
-    #printOverlay .eng-sheet .allergy-warn { padding:4px 9px !important; margin:0 0 6px !important; border-radius:6px !important; }
-    #printOverlay .eng-sheet .allergy-warn .aw-title { font-size:11.5px !important; margin-bottom:2px !important; }
-    #printOverlay .eng-sheet .allergy-warn .aw-row { font-size:10.5px !important; padding:1px 0 !important; }
-    #printOverlay .eng-sheet .allergy-warn .aw-dot { width:14px !important; height:14px !important; }
-    #printOverlay .eng-sheet .footer-stamp { font-size:8px !important; margin-top:5px !important; padding-top:3px !important; }
-    @media print { #printOverlay .sheet.eng-sheet { padding:4mm 4mm !important; } }
-  </style>`;
-  let serialized = inner;
-  const ifr = document.createElement('iframe');
-  ifr.setAttribute('aria-hidden', 'true');
-  ifr.style.cssText = 'position:fixed;left:-12000px;top:0;width:230mm;height:400mm;border:0;opacity:0;pointer-events:none;';
-  document.body.appendChild(ifr);
-  try {
-    ifr.srcdoc = head + wrapOpen + inner + engOverride + wrapClose;
-    await new Promise(resolve => { ifr.onload = resolve; });
-    const idoc = ifr.contentDocument;
-    try { if (idoc.fonts && idoc.fonts.ready) await idoc.fonts.ready; } catch (e) {}
-    await Promise.all([...idoc.images].map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = img.onerror = r; })));
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const iov = idoc.getElementById('printOverlay');
-    if (iov) {
-      iov.querySelectorAll('.ps-toolbar, .page-break, .add-row, .del').forEach(el => el.remove());
-      const eng = iov.querySelector('.eng-sheet');
-      const voucher = iov.querySelector('.voucher-sheet');
-      const worker = iov.querySelector('.worker-sheet') || iov.querySelector('.sheet.wk') || Array.from(iov.querySelectorAll('.sheet')).find(sh => (sh.className||'').includes('worker'));
-      let sheets;
-      if (mode === 'voucher' && voucher) { [worker, eng].forEach(x => x && x.remove()); sheets = [voucher]; }
-      else if (mode === 'worker' && worker) { [eng, voucher].forEach(x => x && x.remove()); sheets = [worker]; }
-      else if (both && eng && voucher) {
-        const ordered = [worker, eng, voucher].filter(Boolean);
-        // insert page breaks between sheets
-        for (let k=1;k<ordered.length;k++){
-          const br = idoc.createElement('div'); br.className='pdf-page-break';
-          ordered[k].parentNode.insertBefore(br, ordered[k]);
-        }
-        sheets = ordered;
-      } else {
-        const keep = eng || worker || voucher || iov.querySelector('.sheet');
-        [worker, voucher, eng].filter(Boolean).forEach(x => { if (x !== keep) x.remove(); });
-        sheets = [keep].filter(Boolean);
-      }
-      sheets = sheets.filter(Boolean);
-      applyFitA4(iov, mode);
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      serialized = iov.outerHTML;
-    }
-  } catch (e) {
-    console.warn('Order PDF measure failed, fallback to unscaled', e);
-  } finally {
-    try { ifr.remove(); } catch (e) {}
-  }
-  return head + serialized + engOverride + '</body></html>';
+  const kindName = (types || []).length > 1 ? 'أمر إنتاج #' + d.o.number : ((types[0] === 'voucher' ? 'إذن صرف' : types[0] === 'worker' ? 'نسخة العامل' : 'نسخة المهندس') + ' #' + d.o.number);
+  return '<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="color-scheme" content="light only"><title>'
+    + esc(kindName + ' — ' + (d.r.name || '')) + '</title>' + (base ? '<base href="' + base + '">' : '')
+    + '<link href="vendor/fonts.css" rel="stylesheet"><style>' + OFFICIAL_PRINT_CSS + '</style></head><body>'
+    + pages + '<script>' + OFFICIAL_FIT_SCRIPT + '<\/script></body></html>';
+}
+async function openOfficialPrint(id, types){
+  const html = buildOfficialOrderHTML(id, types);
+  if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
+  const w = window.open('', '_blank');
+  if (!w) { toast('اسمح بالنوافذ المنبثقة عشان الطباعة', 'warning'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(() => { try { w.print(); } catch (e) {} }, 900);
+}
+async function buildOrderPDFHTML(id, mode) {
+  mode = mode || 'eng';
+  const map = { voucher:['voucher'], worker:['worker'], eng:['eng'], both:['voucher','eng'], voucherEng:['voucher','eng'], all:['voucher','worker','eng'] };
+  return buildOfficialOrderHTML(id, map[mode] || ['eng']);
 }
 // واجهة الطباعة / PDF تستخدم التصميم التشغيلي الغني الأصلي (إذن الصرف + نسخة المهندس بكل معلومات التشغيل)
 async function buildCleanOrderPDFHTML(id, mode) {
-  return buildOrderPDFHTML(id, mode === 'all' ? 'both' : (mode || 'both'));
+  return buildOrderPDFHTML(id, mode || 'both');
 }
-window.exportOrderPDF = async function(id) {
+window.exportOrderPDF = async function(id, mode) {
+  mode = mode || 'all';
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) { toast('الأمر مش موجود', 'danger'); return; }
   const r = orderRecipe(o);
   if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
-  const html = await buildOrderPDFHTML(id, 'all');
+  const html = await buildOrderPDFHTML(id, mode);
   if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
-  const fname = `أمر_إنتاج_${r.code}_${r.name}_${o.date || ('#' + o.number)}`;
+  const tagMap = { worker: 'نسخة_العامل_', eng: 'نسخة_المهندس_', voucher: 'إذن_صرف_', all: 'أمر_إنتاج_' };
+  const fname = `${tagMap[mode] || 'أمر_إنتاج_'}#${o.number}_${r.code}_${r.name}_${fmt(o.quantity, 2)}${o.unit || 'كجم'}_${o.date || ''}`;
   await downloadPDFFromHTML(html, pdfCleanName(fname, 'order.pdf'));
 };
 
@@ -10815,7 +11097,7 @@ window.cleanPrintOrder = async function (id) {
   const w = window.open('', '_blank');
   if (!w) { toast('اسمح بالنوافذ المنبثقة عشان الطباعة', 'warning'); return; }
   w.document.open(); w.document.write(html); w.document.close();
-  try { w.onload = () => w.print(); } catch (e) { setTimeout(() => w.print(), 500); }
+  setTimeout(() => { try { w.print(); } catch (e) {} }, 900);
 };
 
 // تصدير PDF واحد يجمع «إذن صرف الخامات» + «نسخة المهندس» في صفحتين منفصلتين
@@ -10827,12 +11109,13 @@ window.exportVoucherEngineerPDF = async function(id) {
   toast('⏳ جاري تجهيز إذن الصرف + نسخة المهندس...', 'info');
   const html = await buildCleanOrderPDFHTML(id, 'both');
   if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
-  const fname = `إذن_صرف_ومهندس_${r.code}_${r.name}_${o.date || ('#' + o.number)}`;
+  const fname = `إذن_صرف_ومهندس_#${o.number}_${r.code}_${r.name}_${fmt(o.quantity, 2)}${o.unit || 'كجم'}_${o.date || ''}`;
   await downloadPDFFromHTML(html, pdfCleanName(fname, 'voucher_engineer.pdf'));
 };
 
 // ===== تصدير أمر إنتاج لـ Excel =====
-window.exportOrderExcel = function(id) {
+window.exportOrderExcel = async function(id) {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) { toast('الأمر مش موجود', 'danger'); return; }
   const r = orderRecipe(o);
@@ -10840,82 +11123,64 @@ window.exportOrderExcel = function(id) {
   const qty = Number(o.quantity) || 0;
   const baseMode = isBaseQtyMode(r);
   const unit = o.unit || 'كجم';
-  const rows = (r.ingredients || r.ings || []).map((i, idx) => {
-    const nm = (i.n || i.name || '').trim();
-    const pct = Number(i.pct ?? i.percentage) || 0;
-    const pctNote = baseMode ? (pct === 100 ? 'أساس (100%)' : (pct + '% من الأساس')) : pct;
-    return [idx + 1, nm, pctNote, +Number(pct / 100 * qty).toFixed(3), 'مكوّن مسجّل في التركيبة', o.konshActual || ''];
+  const ings = orderedIngredientsWithAdds(r);
+  const pctOf = i => Number(i.percentage ?? i.pct) || 0;
+  const amtOf = i => Number((pctOf(i) / 100 * qty).toFixed(6));
+  const totPct = ings.reduce((a,i) => a + pctOf(i), 0);
+  const totKg = ings.reduce((a,i) => a + amtOf(i), 0);
+  const headers = ['#', 'المكوّن', 'الفئة', baseMode ? 'النسبة % من الأساس' : 'النسبة %', 'لكل 1 كجم', 'الكمية (' + unit + ')', 'الموضوع فعليًا في الكونش'];
+  const rows = ings.map((i, idx) => {
+    const p = pctOf(i);
+    return [idx + 1, (i.name || i.n || '') + (i._add ? ' (ملحق)' : ''), i._add ? 'ملحق' : (i.cat || '—'), p, Number((p/100).toFixed(6)), amtOf(i), ''];
   });
-  const totPct = +(r.ingredients || r.ings || []).reduce((s, i) => s + (Number(i.pct ?? i.percentage) || 0), 0).toFixed(3);
-  const totKg  = +rows.reduce((s, x) => s + (Number(x[3]) || 0), 0).toFixed(3);
-  const data = [
-    ['🏭 أمر إنتاج رسمي', ''],
-    ['رقم الأمر', o.number !== undefined && o.number !== null ? '#' + o.number : '#—'],
-    ['الريسيبي', r.name + ' (' + r.code + ')'],
-    ['التاريخ', o.date || ''],
-    [baseMode ? 'كمية الأساس' : 'الكمية', qty + ' ' + unit],
-    ...(baseMode ? [['الإجمالي بعد الإضافات', totKg + ' ' + unit]] : []),
-    ['LOT / BATCH / EXP', [o.lot, o.batch, o.exp].filter(Boolean).join(' / ') || '—'],
-    ['المسؤول', o.operator || ''],
-    ['الحالة', o.status || ''],
-    [],
-    ['#', 'المكوّن (بالظبط زي التركيبة — بدون تفكيك)', baseMode ? 'النسبة من الأساس' : 'النسبة %', 'الكمية (' + unit + ')', 'النوع', 'الموضوع فعليًا في الكونش'],
-    ...rows,
-    ['', 'الإجمالي', baseMode ? ('100% + ' + +(totPct-100).toFixed(3) + '%') : totPct, totKg, ''],
-    [],
-    ['ملاحظات التركيبة', r.notes || ''],
-    ['ملاحظات الأمر', o.notes || ''],
-    ['الموضوع فعليًا في الكونش', o.konshActual || '']
-  ];
-  const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{ wch: 8 }, { wch: 40 }, { wch: 12 }, { wch: 18 }, { wch: 24 }];
-  ws['!rtl'] = true;
-  const wb = XLSX.utils.book_new();
-  const sheetName = (String(r.code || '') + ' ' + String(r.name || 'أمر الإنتاج')).replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'أمر الإنتاج';
-  XLSX.utils.book_append_sheet(wb, ws, sheetName);
-  const xlsName = xlsxCleanName(`أمر_إنتاج_${r.code}_${r.name}_${o.date || ''}`, `order_${o.number || ''}.xlsx`);
-  writeA4Workbook(wb, xlsName);
-  toast('✅ تم تصدير الـ Excel: ' + xlsName, 'success');
+  rows.push(['', 'الإجمالي' + (baseMode ? ' (شامل الإضافات)' : ''), '', Number(totPct.toFixed(4)), Number((totPct/100).toFixed(6)), Number(totKg.toFixed(6)), o.konshActual || '']);
+  const headerOrder = '#' + (o.number ?? '—') + ' (' + String(o.date || '').slice(5) + ') — ' + qty + ' ' + unit + (baseMode ? ' أساس' : '');
+  const wb = new ExcelJS.Workbook();
+  wb.title = 'أمر إنتاج #' + (o.number ?? '') + ' — ' + (r.code || '') + ' ' + (r.name || '');
+  const ws = decSheet(wb, decTruncSheetName((r.code || '') + '_' + (r.name || ''), 'أمر الإنتاج'), {
+    title:'أمر إنتاج #' + (o.number ?? '—') + ' — ' + (r.code || '') + ' ' + (r.name || ''),
+    subtitle:'التاريخ: ' + (o.date || '—') + ' | LOT: ' + (o.lot || '—') + ' | BATCH: ' + (o.batch || '—') + ' | EXP: ' + (o.exp || '—') + ' | الحالة: ' + (o.status || '—') + (o.operator ? ' | المسؤول: ' + o.operator : '') + (baseMode ? ' | نظام الأساس: ' + qty + ' ' + unit + ' = 100% + إضافات ' + Number((totPct-100).toFixed(4)) + '%' : ''),
+    headers, rows, widths:[6,34,14,15,12,17,26], fitHeight:1, totalLastRow:true, actualCols:[6],
+    notes: [
+      { label:'ملاحظات التركيبة', value: r.notes || '—' },
+      { label:'ملاحظات الأمر', value: o.notes || '—' },
+      { label:'الموضوع فعليًا في الكونش', value: o.konshActual || '', actual:true }
+    ]
+  });
+  // تسمية عمود الكمية للامر في الهيدر
+  const hc = ws.getCell(4, 6); hc.value = headerOrder;
+  const xlsName = xlsxCleanName(`أمر_إنتاج_#${o.number || ''}_${r.code}_${r.name}_${qty}${unit}_${o.date || ''}`, `order_${o.number || ''}.xlsx`);
+  if (await decDownloadWorkbook(wb, xlsName)) toast('✅ تم تصدير الـ Excel: ' + xlsName, 'success');
 };
 
 // ===== تصدير كل أوامر الإنتاج =====
-window.exportAllOrdersExcel = function() {
-  // Ensure all orders have number field
+window.exportAllOrdersExcel = async function() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   (STATE.orders.orders || []).forEach((o, i) => { if (o.number === undefined || o.number === null) o.number = i + 1; });
-  const wb = XLSX.utils.book_new();
-  const summary = [['الرقم', 'التاريخ', 'الريسيبي', 'الكمية', 'الوحدة', 'LOT', 'BATCH', 'EXP', 'المسؤول', 'الجودة', 'الحالة', 'ملاحظات', 'الموضوع فعليًا في الكونش']];
-  (STATE.orders.orders || []).forEach(o => {
-    summary.push([
-      o.number !== undefined && o.number !== null ? '#' + o.number : '#—', o.date || '', o.recipe_name || '',
-      o.quantity || 0, o.unit || 'كجم',
-      o.lot || '', o.batch || '', o.exp || '',
-      o.operator || '', o.qa_operator || '',
-      o.status || '', o.notes || '', o.konshActual || ''
-    ]);
-  });
-  const ws = XLSX.utils.aoa_to_sheet(summary);
-  ws['!cols'] = autoFitCols(summary, 45);
-  ws['!rtl'] = true;
-  XLSX.utils.book_append_sheet(wb, ws, 'الأوامر');
-  const consRows = [['رقم الأمر', 'التاريخ', 'الريسيبي', 'الكمية المعلنة', 'المكوّن (من التركيبة)', 'النسبة %', 'الكمية (كجم)', 'الموضوع فعليًا في الكونش']];
-  (STATE.orders.orders || []).forEach(o => {
+  const ordersSorted = (STATE.orders.orders || []).slice().sort((a,b) => Number(a.number||0) - Number(b.number||0));
+  const wb = new ExcelJS.Workbook();
+  wb.title = 'كل أوامر الإنتاج';
+  const headers = ['رقم الأمر', 'التاريخ', 'الريسيبي', 'الكود', 'الكمية', 'الوحدة', 'LOT', 'BATCH', 'EXP', 'الحالة', 'ملاحظات', 'الموضوع فعليًا في الكونش'];
+  const rows = ordersSorted.map(o => [
+    Number(o.number) || o.number, o.date || '', o.recipe_name || '', o.code || (orderRecipe(o) ? orderRecipe(o).code : ''),
+    Number(o.quantity) || 0, o.unit || 'كجم', o.lot || '', o.batch || '', o.exp || '', o.status || '', o.notes || '', o.konshActual || ''
+  ]);
+  decSheet(wb, 'الأوامر', { headers, rows, widths:[10,12,40,9,10,8,16,10,12,14,32,90], landscape:true, actualCols:[11] });
+  const consHeaders = ['رقم الأمر', 'التاريخ', 'الريسيبي', 'الكمية المعلنة', 'المكوّن', 'النوع', 'النسبة %', 'الكمية (كجم)', 'الموضوع فعليًا في الكونش'];
+  const cons = [];
+  ordersSorted.forEach(o => {
     const rr = orderRecipe(o) || (STATE.recipes.recipes || []).find(x => x.id === o.recipe_id);
     if (!rr) return;
     const qty = Number(o.quantity) || 0;
-    (rr.ingredients || rr.ings || []).forEach(i => {
-      const pct = Number(i.pct ?? i.percentage) || 0;
-      const pctCell = isBaseQtyMode(rr) ? (pct === 100 ? 'أساس 100%' : (pct + '% من الأساس')) : pct;
-      consRows.push(['#' + o.number, o.date || '', rr.name + ' (' + rr.code + ')', qty + ' ' + (o.unit || 'كجم'), (i.n || i.name || '').trim(), pctCell, +Number(pct / 100 * qty).toFixed(3), o.konshActual || '']);
+    orderedIngredientsWithAdds(rr).forEach(i => {
+      const p = Number(i.percentage ?? i.pct) || 0;
+      cons.push([Number(o.number)||o.number, o.date || '', rr.name + ' (' + rr.code + ')', qty, (i.name || i.n || '') + (i._add ? ' (ملحق)' : ''), i._add ? 'ملحق' : 'أساسي', p, Number((p/100*qty).toFixed(6)), '']);
     });
   });
-  const ws2 = XLSX.utils.aoa_to_sheet(consRows);
-  ws2['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 34 }, { wch: 14 }, { wch: 34 }, { wch: 11 }, { wch: 13 }, { wch: 70 }];
-  ws2['!rtl'] = true;
-  ws2['!freeze'] = { xSplit: 0, ySplit: 1 };
-  ws2['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: consRows.length - 1, c: 7 } }) };
-  XLSX.utils.book_append_sheet(wb, ws2, 'مكونات الأوامر (بدون تفكيك)');
-  writeA4Workbook(wb, `كل_أوامر_الإنتاج_${new Date().toISOString().slice(0,10)}.xlsx`, {landscape:true});
-  toast(`✅ تم تصدير ${STATE.orders.orders.length} أمر بمكوّنات التركيبة المباشرة`, 'success');
+  decSheet(wb, 'مكونات الأوامر', { headers:consHeaders, rows:cons, widths:[10,12,36,14,34,10,11,13,28], landscape:true, actualCols:[8] });
+  const konshRows = ordersSorted.filter(o => (o.konshActual || '').trim()).map(o => [Number(o.number)||o.number, o.date || '', o.recipe_name || '', o.konshActual || '']);
+  decSheet(wb, 'الموضوع فعليًا في الكونش', { headers:['رقم الأمر', 'التاريخ', 'الريسيبي', 'التعديل الفعلي'], rows:konshRows, widths:[10,12,40,120], landscape:true, actualCols:[3] });
+  if (await decDownloadWorkbook(wb, `كل_أوامر_الإنتاج_${new Date().toISOString().slice(0,10)}.xlsx`)) toast(`✅ تم تصدير ${ordersSorted.length} أمر بمكوّنات التركيبة والملحقات`, 'success');
 };
 
 // ===== مركز التصدير: أدوات PDF/Excel موحدة لكل بيانات البرنامج =====
@@ -11476,21 +11741,18 @@ window.exportAllOrdersPDF = function() {
   }).join('');
   exportReportPDF('كل أوامر الإنتاج', orders.length + ' أمر — بالخامات والملحقات', body, pdfCleanName(`أوامر_الإنتاج_${new Date().toISOString().slice(0,10)}`, 'orders.pdf'));
 };
-window.exportInventoryExcel = function() {
+window.exportInventoryExcel = async function() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   const st = computeInventoryStatus();
-  const rows = [['الخامة', 'الوحدة', 'الجرد الأولي', 'المستهلك', 'المتبقي', 'سعر الوحدة', 'قيمة المتبقي']];
+  const headers = ['الخامة', 'الوحدة', 'الجرد الأولي', 'المستهلك', 'المتبقي', 'سعر الوحدة', 'قيمة المتبقي'];
+  const rows = [];
   let totVal = 0;
-  (st.materials || []).forEach(m => { const v = (Number(m.remaining) || 0) * (Number(m.price) || 0); totVal += v; rows.push([m.name, m.unit || 'كجم', +Number(m.initial || 0).toFixed(3), +Number(m.consumed || 0).toFixed(3), +Number(m.remaining || 0).toFixed(3), +(Number(m.price) || 0).toFixed(2), +v.toFixed(2)]); });
-  rows.push(['الإجمالي', '', '', '', '', '', +totVal.toFixed(2)]);
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 32 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 16 }];
-  ws['!rtl'] = true;
-  ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length - 1, c: 6 } }) };
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'المخزون الحالي');
-  writeA4Workbook(wb, `المخزون_الحالي_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast('✅ تم تصدير المخزون Excel', 'success');
+  (st.materials || []).forEach(m => { const v = (Number(m.remaining) || 0) * (Number(m.price) || 0); totVal += v; rows.push([m.name, m.unit || 'كجم', Number(m.initial) || 0, Number(m.consumed) || 0, Number(m.remaining) || 0, Number(m.price) || 0, Number(v.toFixed(2))]); });
+  rows.push(['الإجمالي', '', '', '', '', '', Number(totVal.toFixed(2))]);
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'المخزون الحالي', { headers, rows, widths:[32,10,14,14,14,12,16], landscape:true, totalLastRow:true,
+    title:'المخزون الحالي', subtitle:(st.materials || []).length + ' خامة' });
+  if (await decDownloadWorkbook(wb, `المخزون_الحالي_${new Date().toISOString().slice(0, 10)}.xlsx`)) toast('✅ تم تصدير المخزون Excel', 'success');
 };
 window.exportInventoryPDF = function() {
   const st = computeInventoryStatus();
@@ -11499,25 +11761,20 @@ window.exportInventoryPDF = function() {
   const body = `<table><thead><tr><th>الخامة</th><th>الوحدة</th><th>الجرد الأولي</th><th>المستهلك</th><th>المتبقي</th><th>سعر الوحدة</th><th>قيمة المتبقي</th></tr></thead><tbody>${rows}<tr class="tot"><td colspan="6">إجمالي قيمة المخزون</td><td>${fmt(totVal, 2)}</td></tr></tbody></table>`;
   exportReportPDF('المخزون الحالي', (st.materials || []).length + ' خامة', body, pdfCleanName(`المخزون_الحالي_${new Date().toISOString().slice(0,10)}`, 'inventory.pdf'));
 };
-window.exportBatchesExcel = function() {
+window.exportBatchesExcel = async function() {
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
   ensureProDb();
   const batches = (STATE.proDb.batches || []).filter(b => b.status !== 'ملغي').sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   if (!batches.length) { toast('مفيش تشغيلات منفذة للتصدير', 'warning'); return; }
-  const rows = [['التاريخ', 'رقم الأمر', 'الريسيبي', 'اللوت', 'منتج (كجم)', 'هالك %', 'انحراف %', 'حالة ضبط الجودة', 'تكلفة مخطط', 'تكلفة فعلي']];
-  batches.forEach(b => { const q = (typeof batchQc === 'function') ? batchQc(b) : null; rows.push([b.date || '', '#' + (b.orderNumber != null ? b.orderNumber : ''), b.recipeName || '', b.lotCode || '', +(Number(b.producedKg) || 0).toFixed(2), +(Number(b.totals && b.totals.wastePct) || 0).toFixed(2), +(Number(b.totals && b.totals.variancePct) || 0).toFixed(2), q ? q.status : '', +(Number(b.totals && b.totals.plannedCost) || 0).toFixed(2), +(Number(b.totals && b.totals.actualCost) || 0).toFixed(2)]); });
-  const det = [['التاريخ', 'رقم الأمر', 'الخامة', 'مخطط', 'فعلي', 'الفرق %']];
-  batches.forEach(b => (b.ingredients || []).forEach(i => det.push([b.date || '', '#' + (b.orderNumber != null ? b.orderNumber : ''), i.material || '', +(Number(i.planned) || 0).toFixed(3), +(Number(i.actual) || 0).toFixed(3), +(Number(i.variancePct) || 0).toFixed(2)])));
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 30 }, { wch: 15 }, { wch: 12 }, { wch: 9 }, { wch: 10 }, { wch: 15 }, { wch: 13 }, { wch: 13 }];
-  ws['!rtl'] = true; ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-  XLSX.utils.book_append_sheet(wb, ws, 'التشغيلات المنفذة');
-  const ws2 = XLSX.utils.aoa_to_sheet(det);
-  ws2['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
-  ws2['!rtl'] = true; ws2['!freeze'] = { xSplit: 0, ySplit: 1 };
-  XLSX.utils.book_append_sheet(wb, ws2, 'تفاصيل خامات التشغيلات');
-  writeA4Workbook(wb, `التشغيلات_المنفذة_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast('✅ تم تصدير التشغيلات Excel', 'success');
+  const headers = ['التاريخ', 'رقم الأمر', 'الريسيبي', 'اللوت', 'منتج (كجم)', 'هالك %', 'انحراف %', 'حالة ضبط الجودة', 'تكلفة مخطط', 'تكلفة فعلي'];
+  const rows = batches.map(b => { const q = (typeof batchQc === 'function') ? batchQc(b) : null; return [b.date || '', '#' + (b.orderNumber != null ? b.orderNumber : ''), b.recipeName || '', b.lotCode || '', Number(b.producedKg) || 0, Number(b.totals && b.totals.wastePct) || 0, Number(b.totals && b.totals.variancePct) || 0, q ? q.status : '', Number(b.totals && b.totals.plannedCost) || 0, Number(b.totals && b.totals.actualCost) || 0]; });
+  const detH = ['التاريخ', 'رقم الأمر', 'الخامة', 'مخطط', 'فعلي', 'الفرق %'];
+  const det = [];
+  batches.forEach(b => (b.ingredients || []).forEach(i => det.push([b.date || '', '#' + (b.orderNumber != null ? b.orderNumber : ''), i.material || '', Number(i.planned) || 0, Number(i.actual) || 0, Number(i.variancePct) || 0])));
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'التشغيلات المنفذة', { headers, rows, widths:[12,10,30,15,12,9,10,15,13,13], landscape:true });
+  decSheet(wb, 'تفاصيل خامات التشغيلات', { headers:detH, rows:det, widths:[12,10,30,12,12,10], landscape:true });
+  if (await decDownloadWorkbook(wb, `التشغيلات_المنفذة_${new Date().toISOString().slice(0, 10)}.xlsx`)) toast('✅ تم تصدير التشغيلات Excel', 'success');
 };
 window.exportBatchesPDF = function() {
   ensureProDb();
@@ -11842,26 +12099,15 @@ async function deleteError(id) {
   toast('تم الحذف', 'success');
 }
 
-function exportErrorsExcel() {
+async function exportErrorsExcel() {
   const errs = STATE.errors.errors || [];
   if (!errs.length) { toast('لا يوجد أخطاء للتصدير', 'warning'); return; }
-  const rows = errs.map(e => ({
-    'التاريخ': _fmtDT(e.datetime),
-    'كود الموظف': e.workerId,
-    'الاسم': e.workerName,
-    'الوظيفة': e.workerJob || '',
-    'المرحلة': e.stage,
-    'نوع الخطأ': e.errorType,
-    'الخطورة': _sevLabel(e.severity),
-    'رقم الطلب': e.orderId || '',
-    'ملاحظات': e.notes || '',
-    'الإجراء': e.action || '',
-  }));
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'سجل الأخطاء');
-  writeA4Workbook(wb, `errors_${_todayStr()}.xlsx`);
-  toast('✅ تم التصدير', 'success');
+  if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
+  const headers = ['التاريخ', 'كود الموظف', 'الاسم', 'الوظيفة', 'المرحلة', 'نوع الخطأ', 'الخطورة', 'رقم الطلب', 'ملاحظات', 'الإجراء'];
+  const rows = errs.map(e => [_fmtDT(e.datetime), e.workerId, e.workerName, e.workerJob || '', e.stage, e.errorType, _sevLabel(e.severity), e.orderId || '', e.notes || '', e.action || '']);
+  const wb = new ExcelJS.Workbook();
+  decSheet(wb, 'سجل الأخطاء', { headers, rows, widths:decAutoWidths([headers].concat(rows), 40), landscape:true });
+  if (await decDownloadWorkbook(wb, `errors_${_todayStr()}.xlsx`)) toast('✅ تم التصدير', 'success');
 }
 
 // =========================
@@ -13012,7 +13258,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-23f';
+  const APP_BUILD = '2026-12-26a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -13029,7 +13275,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v21n'; b.title = 'النسخة 2026-12-23f — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v22a'; b.title = 'النسخة 2026-12-26a — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
