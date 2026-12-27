@@ -4132,6 +4132,7 @@ function migrateBaseQtyRecipes(){
       }
       localStorage.setItem('ganachti_dec2026_sync_v3_ord75', '2026-12-26T03:55:00.000Z');
     }
+    try { ensureRecipeSteps(); } catch(e){}
   } catch(e){ console.warn('migrateBaseQtyRecipes', e); }
 }
 async function loadAll() {
@@ -10824,6 +10825,129 @@ function officialStageShort(nm){
   if (/ملح/.test(nm)) return '③ ملح';
   return '③ ' + classifyIngName(nm);
 }
+function defaultRecipeSteps(r){
+  const ings = collectAllIngredients(r);
+  const names = ings.map(i => String(i.name || i.n || ''));
+  const joined = names.join(' ');
+  const nm = String(r.name || ''); const cat = String(r.category || '');
+  let kind;
+  if (cat === 'مربى' || /مرب[ىي]/.test(nm)) kind = 'مربى';
+  else if (cat === 'حلاوة' || /حلاو/.test(nm)) kind = 'حلاوة';
+  else if (cat === 'مشروبات') kind = 'مشروب';
+  else kind = inferRecipeKind(r);
+  const allergy = cat === 'حساسية';
+  const nuts = /بندق|سوداني/.test(joined) || /(?<!سكرا)لوز/.test(joined);
+  const milk = /لبن|شرش/.test(joined) || /ميلك|أبيض|ابيض/.test(nm);
+  const ery = /اريثريتول|إريثريتول|ايرثريتول|أريثيرتول|ايرثيرتول|اريثيرتول|إريثيريتول/i.test(joined) || /erythritol/i.test(String(r.sweet || ''));
+  const sugar = /سكر|ستيفيا|محلي|سكرالوز|ايزومالت/.test(joined);
+  const derivative = names.some(n => n.includes('مخزن') || n.includes('عبوة'));
+  const baseDeriv = r.qtyMode === 'base';
+  let lecithin = null;
+  if (!['مربى','حلاوة','مشروب','بودر'].includes(kind) && !derivative) lecithin = (cat === 'حساسية' || cat === 'خالي من اللبن') ? 'ليثيسين دوار الشمس' : 'ليثيسين صويا';
+  const hymona = kind === 'سبريد';
+  const pgpr = kind === 'شوكولاتة' && !derivative;
+  const coffee = /قهوه|قهوة/.test(joined);
+  const fatNames = [];
+  names.forEach(n => { if (/زيت|بديل|زبدة|كوكوماس|شورتنج/.test(n) && !fatNames.includes(n)) fatNames.push(n); });
+  const dryNames = [];
+  names.forEach(n => { if (/ليثيسين|PGPR|سيليكا/.test(n)) return; if (fatNames.includes(n)) return; if (n && !dryNames.includes(n)) dryNames.push(n); });
+  const fatTxt = fatNames.slice(0,4).join(' + ') || 'الدهون المقررة';
+  const dryTxt = dryNames.slice(0,5).join('/') || 'المكونات الجافة';
+  let steps = [];
+  if (kind === 'مربى') {
+    steps = ['تجهيز الفاكهة: تُغسل وتُفرز ثم تُطحن أو تُهرس، وتوضع في الحلة مع التقليب المستمر.'];
+    if (/بولي/.test(joined)) steps.push('يُضاف البولي ديكستروز بالتدريج قبل الوصول إلى 90°م مع التقليب المستمر لمنع التكتل.');
+    let s3 = 'عند 90°م: يُضاف البكتين (يُخلط مسبقًا مع جزء من المحلي حتى لا يتكتل)';
+    if (/ايزومالت/.test(joined)) s3 += ' ثم الإيزومالت';
+    steps.push(s3 + '، مع الاستمرار في التسوية والتقليب حتى تمام الذوبان.');
+    if (/حمض ستريك|سوربات/.test(joined)) steps.push('يُضاف حمض الستريك وسوربات البوتاسيوم مذوّبين في محاليلهما (50:50 ماء)، ويُضبط الحمض تدريجيًا حسب الحموضة المطلوبة.');
+    if (/سكرالوز|ستيفيا/.test(joined)) steps.push('يُضاف المحلي (مستخلص سكرالوز/ستيفيا بيور) حسب التركيبة مع التقليب حتى التجانس التام.');
+    if (/انتي فومنج/.test(joined)) steps.push('يُضاف الأنتي فومنج بكمية التركيبة بالضبط (3 جم لكل طن فاكهة = 3 ppm) ولا تُزاد الكمية عنها.');
+    steps.push('يُصبّ المربى ساخنًا في برطمانات زجاج معقّمة ويُقفل فورًا (هدف pH نحو 3.2–3.5).');
+  } else if (kind === 'حلاوة') {
+    steps = [
+      'المطحنة: تُطحن الزيوت (جوز هند + شورتنج) مع السمسم على دفعات متتالية حتى نعومة كاملة، وتُنقل كل دفعة بعد الطحن مباشرة إلى الكونش.',
+      'الكونش: بعد تجميع دفعات الطحن تُضاف المكونات الجافة المقررة (بولي ديكستروز + ملح + فانيليا + المحلي) تدريجيًا مع التقليب المستمر.'
+    ];
+    if (ery) steps.push('يُطحن الإريثريتول قبل إضافته ويُضاف في آخر الخليط تدريجيًا (شوية شوية) حتى الاختفاء الكامل.');
+    if (baseDeriv || derivative) steps.push('للأمر المشتق: تُسخّن كمية الحلاوة السادة (الأساس) ثم تُضاف الإضافة المقررة (بندق/لوز/سوداني/كاكاو) بالنسبتها من وزن الأساس وتُخلط جيدًا حتى التجانس، ثم تُصب أو تُعبأ مباشرة.');
+    steps.push('التعبئة: يُعبّأ المنتج في المقاس المطلوب مع طباعة LOT/BATCH/EXP بوضوح.');
+  } else if (kind === 'مشروب' || kind === 'بودر') {
+    steps = [
+      'الخلط الجاف: تُخلط المكونات الجافة كلها تدريجيًا في الخلاط حتى التجانس التام.',
+      'الغربلة: يُمرّر الخليط على منخل لضمان عدم وجود تكتلات.'
+    ];
+    steps.push('يُضاف السيليكا كمضاد تكتل في نهاية الخلط (الإضافة الوحيدة للمشروبات — بدون PGPR أو ليثيسين).');
+    steps.push('التعبئة: تُعبّأ في أكياس/عبوات مانعة للرطوبة مع كيس داخلي محكم الغلق.');
+  } else if (derivative) {
+    steps = ['تُسخّن/تُذاب كميات الأساس المخزن والعبوات الجاهزة المقررة في التركيبة على حرارة هادئة مع التقليب.'];
+    if (coffee) steps.push('تُضاف القهوة البيور تدريجيًا مع التقليب المستمر حتى التجانس التام.');
+    if (nuts) steps.push('تُضاف المكسرات المقررة وتُخلط جيدًا قبل التعبئة.');
+    steps.push('تُعبّأ مباشرة في المقاس المطلوب مع طباعة LOT/BATCH/EXP (الأساس مشتق جاهز — لا تُضاف ملحقات جديدة عليه).');
+  } else if (kind === 'شوكولاتة') {
+    steps = ['إذابة الدهون: تُذاب (' + fatTxt + ') على حرارة هادئة حتى إذابة كاملة دون تحميص.'];
+    if (nuts) steps.push('تحمير المكسرات: يُستخدم جزء من الدهون (قاعدة الثلث عند وجود مكسرات) لتحمير المكسرات قبل إضافتها.');
+    steps.push('الخلط والطحن: تُضاف المكونات الجافة (' + dryTxt + ') تدريجيًا إلى الدهون المذابة وتُطحن حتى نعومة كاملة.');
+    steps.push('الكونش: تُنقل العجينة للكونش مع التقليب المستمر لضبط النكهة واللزوجة والسيولة.');
+    if (pgpr || lecithin) {
+      const emulTxt = (pgpr ? 'PGPR (0.3%)' : '') + ((pgpr && lecithin) ? ' و' : '') + (lecithin || '');
+      steps.push('المستحلبات: يُضاف ' + emulTxt + ' في مرحلة الكونش لضبط القوام.');
+    }
+    if (ery) steps.push('المحلي: يُطحن الإريثريتول ويُضاف على نِسَب (شوية شوية) في نهاية الخلط مع السكرالوز المقرون به.');
+    else if (sugar) steps.push('يُضاف المحلي/السكر المطحون على نِسَب تدريجيًا مع التقليب حتى الاختفاء الكامل.');
+    steps.push('التمبريش والصب: تُموّج الشوكولاتة لحرارة العمل المناسبة (' + (milk ? 'ميلك 27–29°م' : 'دارك 28–32°م / ميلك 27–29°م') + ') ثم تُصب في القوالب أو العبوات وتُبرّد. (بدون هيمونة أو شورتنج في الشوكولاتة).');
+  } else if (kind === 'زبدة') {
+    steps = [
+      'تجهيز الدهون: تُسخّن الزيوت حتى إذابة كاملة.',
+      'الطحن: تُطحن المكسرات/جوز الهند مع الزيوت على دفعات حتى الحصول على القوام الكريمي الناعم.',
+      'الكونش/الخلط: يُخلط الخليط مع التقليب المستمر، ويُضاف الملح والمحلي المقرران في النهاية تدريجيًا.',
+      'التعبئة: يُعبّأ في المقاس المطلوب مع فحص وزن عشوائي وطباعة LOT/BATCH/EXP.'
+    ];
+  } else {
+    if (nuts) steps.push('تحمير المكسرات: يُخصم ثلث إجمالي الزيوت ويُستخدم لتحمير المكسرات قبل الطحن، والثلثان الباقيان للخلط الأساسي.');
+    else steps.push('تجهيز الدهون: تُسخّن (' + fatTxt + ') حتى إذابة كاملة.');
+    steps.push('الطحن والخلط الأول: تُضاف الدهون الساخنة' + (nuts ? ' والمكسرات المحمّرة' : '') + ' تدريجيًا مع المكونات الجافة (' + dryTxt + ') وتُطحن حتى التجانس والنعومة.');
+    steps.push(milk ? 'الكونش: يُنقل الخليط للكونش مع التقليب المستمر حتى الوصول للقوام واللزوجة المطلوبة (مراقبة الحرارة للمنتجات الميلك).' : 'الكونش: يُنقل الخليط للكونش مع التقليب المستمر حتى الوصول للقوام واللزوجة المطلوبة.');
+    if (lecithin) steps.push('المستحلب: يُضاف ' + lecithin + ' في مرحلة الخلط/الكونش حسب نظام التركيبة (صويا للعادي — دوار الشمس للحساسية).');
+    if (ery) steps.push('المحلي: يُطحن الإريثريتول ويُضاف على نِسَب (شوية شوية) في آخر التشغيل مع السكرالوز المقرون به.');
+    else if (sugar) steps.push('يُضاف المحلي/السكر على نِسَب تدريجيًا مع التقليب حتى الاختفاء الكامل.');
+    if (hymona) steps.push('قبل غلق الكونش بساعة: تُذوّب الهيمونة والأويل بيندر معًا في شورتنج بنفس وزنهما المجمّع (يُخصم من دهون التركيبة) ويُضاف الخليط، ويُترك في الكونش ساعة كاملة.');
+    steps.push('الصب والتعبئة: يُعبّأ المنتج في العبوات المطلوبة بالمقاس المقرر مع فحص الوزن العشوائي وطباعة LOT/BATCH/EXP.');
+  }
+  let qc, pk;
+  const jar = Number(r.jarSize || r.size || r.jar_size_g) || 0;
+  if (kind === 'مربى') {
+    qc = ['قياس pH قبل الصب (الهدف نحو 3.2–3.5)', 'فحص °Brix والقوام وحرارة الصب', 'فحص اللون والطعم والخلو من التكتلات والرواسب', 'وزن عشوائي للبرطمانات بعد التعبئة'];
+    pk = ['تُصب ساخنة في برطمانات زجاج معقّمة ثم تُقفل فورًا', 'تبريد تدريجي ثم وضع الملصق (الاسم + LOT + BATCH + EXP)', 'تخزين بعيدًا عن الحرارة المباشرة والرطوبة'];
+  } else if (kind === 'مشروب' || kind === 'بودر') {
+    qc = ['فحص التجانس وعدم وجود تكتلات', 'فحص الطعم والذوبان عند التحضير', 'فحص الوزن والرطوبة'];
+    pk = ['تعبئة في أكياس مانعة للرطوبة (ألومنيوم فويل) مع كيس داخلي', 'يُطبع على العبوة: المكونات + طريقة التحضير + LOT + EXP'];
+  } else if (derivative) {
+    qc = ['فحص التجانس والطعم على عينة من التشغيلة', 'فحص حرارة الخلط/التعبئة', 'وزن عشوائي للتحقق من مطابقة المقاس'];
+    pk = ['إحكام غلق العبوة فورًا بعد التعبئة', 'طباعة التاريخ + LOT + BATCH + EXP بوضوح', 'تجنب التعرض المباشر للضوء', 'حرارة التغليف: 18–22°م ورطوبة أقل من 60%'];
+  } else {
+    qc = [];
+    if (allergy) qc.push('⚠ تنظيف عميق للمعدات قبل البدء (تفادي التلوث بالألرجين)', 'التأكد من خط إنتاج منفصل أو 3 دورات تنظيف');
+    qc.push(kind === 'شوكولاتة' ? 'تبريد/تمبريش مضبوط: دارك 28–32°م / ميلك 27–29°م' : 'فحص القوام واللزوجة بعد الكونش');
+    if (kind === 'شوكولاتة') qc.push('اختبار snap بعد التبريد للتأكد من القوام واللمعان');
+    qc.push('فحص اللون والطعم على عينة من التشغيلة', 'وزن عشوائي للتحقق من مطابقة المقاس');
+    if (kind === 'حلاوة') qc.push('فحص نعومة الطحن وعدم وجود تكتلات أو انفصال زيت');
+    pk = [];
+    if (allergy) pk.push('⚠ تعبئة/تغليف منفصل مع ملصق الحساسية المقرر للصنف');
+    if (jar) pk.push('مقاس العبوة: ' + jar + ' جم — يُراعى الصافي وعدد القطع عند الوزن');
+    pk.push('إحكام غلق العبوة فورًا بعد التعبئة', 'طباعة التاريخ + LOT + BATCH + EXP بوضوح', 'تجنب التعرض المباشر للضوء', 'حرارة التغليف: 18–22°م ورطوبة أقل من 60%');
+  }
+  return { productionSteps: steps, qualityChecks: qc, packagingSteps: pk };
+}
+function ensureRecipeSteps(){
+  (STATE.recipes.recipes || []).forEach(r => {
+    if (!r) return;
+    const g = defaultRecipeSteps(r);
+    if (!officialListTexts(r.productionSteps).length && g.productionSteps.length) r.productionSteps = g.productionSteps;
+    if (!officialListTexts(r.qualityChecks).length && g.qualityChecks.length) r.qualityChecks = g.qualityChecks;
+    if (!officialListTexts(r.packagingSteps).length && g.packagingSteps.length) r.packagingSteps = g.packagingSteps;
+  });
+}
 function officialOrderData(id){
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return null;
@@ -10911,12 +11035,11 @@ function officialEngineerPage(d){
   const rules = ((typeof buildManufacturingRules === 'function') && (r.category || '') !== 'مربى' && !String(r.name || '').includes('مربى')) ? buildManufacturingRules(r, d.qty) : '';
   const qList = officialListTexts(r.qualityChecks);
   const pList = officialListTexts(r.packagingSteps);
-  const effQ = qList.length ? qList : [
-    'حرارة التيمبر: 28-32°م (دارك) / 27-29°م (ميلك)', 'اختبار snap بعد التبريد للتأكد من القوام',
-    'فحص اللون والطعم على عينة', 'وزن عشوائي للتحقق من المطابقة'];
-  const effP = pList.length ? pList : [
-    'إحكام غلق العبوة فورًا بعد التعبئة', 'طباعة التاريخ + LOT + BATCH + EXP بوضوح',
-    'تجنب التعرض المباشر للضوء', 'حرارة التغليف: 18-22°م، رطوبة أقل من 60%'];
+  const _genSteps = defaultRecipeSteps(r);
+  const effQ = qList.length ? qList : _genSteps.qualityChecks;
+  const effP = pList.length ? pList : _genSteps.packagingSteps;
+  const pSteps = officialListTexts(r.productionSteps).length ? officialListTexts(r.productionSteps) : _genSteps.productionSteps;
+  const stepsHtml = pSteps.length ? '<div class="sect">🏭 خطوات الإنتاج</div><ol class="mini steps-list">' + pSteps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '';
   const team = [['المسؤول', o.operator], ['الصانع', o.prod_maker], ['الوزّان', o.prod_weigher], ['الجودة', o.qa_operator]]
     .filter(x => (x[1] || '').trim()).map(x => '<span>' + esc(x[0]) + ': ' + esc(x[1]) + '</span>').join('');
   const fit =
@@ -10926,12 +11049,9 @@ function officialEngineerPage(d){
     + '<th style="width:11%">النسبة</th><th style="width:14%">الكمية المطلوبة</th><th style="width:24%">الموضوع فعليًا في الكونش</th><th style="width:6%">تم</th></tr></thead><tbody>'
     + rows + totalRow + '</tbody></table>'
     + officialKonshBox(d)
-    + (rules
-      ? '<div class="cols2"><div><div class="sect">⚙️ قواعد التصنيع التطبيقية</div><div class="rules">' + rules + '</div></div>'
-        + '<div><div class="sect">🛡 فحوصات الجودة</div><ul class="mini">' + effQ.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
-        + '<div class="sect">📦 التغليف والتعبئة</div><ul class="mini">' + effP.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>'
-      : '<div class="cols2"><div><div class="sect">🛡 فحوصات الجودة</div><ul class="mini">' + effQ.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>'
-        + '<div><div class="sect">📦 التغليف والتعبئة</div><ul class="mini">' + effP.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>')
+    + '<div class="cols2"><div>' + (rules ? '<div class="sect">⚙️ قواعد التصنيع التطبيقية</div><div class="rules">' + rules + '</div>' : '') + stepsHtml + '</div>'
+    + '<div><div class="sect">🛡 فحوصات الجودة</div><ul class="mini">' + effQ.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>'
+    + '<div class="sect">📦 التغليف والتعبئة</div><ul class="mini">' + effP.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>'
     + officialNotesLines(d)
     + (team ? '<div class="team">' + team + '</div>' : '');
   const foot = officialSigs([['توقيع مسؤول الإنتاج', o.operator || 'الاسم والتوقيع'], ['توقيع مسؤول الجودة', o.qa_operator || 'الاسم والتوقيع'], ['ختم الإدارة', '']]) + officialFootline(d, 'نسخة المهندس');
@@ -11029,7 +11149,8 @@ td.lotcell{background:#FFFBEB!important;min-height:26px}
 .rules .mfg-highlight,.rules .mfg-warn{font-size:11px!important;padding:2px 6px;margin-top:2px;background:#FBF7F0;border-radius:4px}
 .rules .section-h{display:none}
 .rules *{color:#17110D}
-.mini{font-size:11px;line-height:1.35;padding-inline-start:16px}.mini li{margin-bottom:2px}
+.mini{font-size:11px;line-height:1.35;padding-inline-start:16px}
+.steps-list{padding-inline-start:19px}.steps-list li{margin-bottom:2px}.mini li{margin-bottom:2px}
 .note-line{font-size:11.5px;line-height:1.35;background:#FBF7F0;border:1px solid #D8CBB2;border-radius:6px;padding:5px 8px;margin-top:6px}
 .note-line b{color:#2C1200}
 .team{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.team span{background:#EFEAE4;border:1px solid #CBBFA9;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700}
@@ -13258,7 +13379,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-26a';
+  const APP_BUILD = '2026-12-27a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -13275,7 +13396,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v22a'; b.title = 'النسخة 2026-12-26a — اضغط لمسح الكاش وتحديث البرنامج'; }
+    if (b) { b.textContent = 'v22b'; b.title = 'النسخة 2026-12-27a — اضغط لمسح الكاش وتحديث البرنامج'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
