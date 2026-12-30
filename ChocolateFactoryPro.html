@@ -6011,8 +6011,8 @@ function decSheet(wb, sheetName, opt){
     endRow = r - 1;
   }
   ws.views = [{ rightToLeft:true, state:'frozen', ySplit:headerRow, topLeftCell:'A'+(headerRow+1), activePane:'bottomLeft' }];
-  if (headers.length && rows.length && opt.autoFilter !== false && _fh === 0) ws.autoFilter = { from:{row:headerRow,column:1}, to:{row:headerRow+rows.length,column:ncols} };
   const _fh = (opt.fitHeight !== undefined) ? opt.fitHeight : (rows.length <= 38 ? 1 : 0);
+  if (headers.length && rows.length && opt.autoFilter !== false && _fh === 0) ws.autoFilter = { from:{row:headerRow,column:1}, to:{row:headerRow+rows.length,column:ncols} };
   ws.pageSetup = { paperSize:9, orientation: opt.landscape ? 'landscape' : 'portrait', fitToPage:true, fitToWidth:1, fitToHeight:_fh, horizontalCentered:true };
   ws.pageSetUpPr = { fitToPage:true };
   ws.pageMargins = { left:0.25, right:0.25, top:0.3, bottom:0.3, header:0.12, footer:0.12 };
@@ -6027,6 +6027,7 @@ async function decDownloadWorkbook(wb, filename){
   triggerBlobDownload(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
   return true;
 }
+window.addEventListener('unhandledrejection', e => { try { toast('حدث خطأ أثناء العملية: ' + (e.reason && e.reason.message ? e.reason.message : e.reason), 'danger'); } catch (_) {} });
 
 async function exportFinishedExcel() {
   if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel غير محملة بعد', 'danger'); return; }
