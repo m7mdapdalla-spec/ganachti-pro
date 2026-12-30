@@ -4069,6 +4069,74 @@ async function pickFolder() {
   }
 }
 
+const DATA_FILES = ['recipes.json', 'orders.json', 'session.json', 'inventory.json', 'errors.json', 'packaging.json', 'cleaning.json', 'quality.json', 'factory_pro_db.json', 'finished.json', 'wip.json', 'sales.json', 'daily.json', 'payroll.json'];
+const BACKUP_KEY_BY_FILE = { 'recipes.json': 'recipes', 'orders.json': 'orders', 'session.json': 'session', 'inventory.json': 'inventory', 'errors.json': 'errors', 'packaging.json': 'packaging', 'cleaning.json': 'cleaning', 'quality.json': 'quality', 'factory_pro_db.json': 'proDb', 'finished.json': 'finished', 'wip.json': 'wip', 'sales.json': 'sales', 'daily.json': 'daily', 'payroll.json': 'payroll' };
+function backupStateForFile(name) {
+  switch (name) {
+    case 'recipes.json': return STATE.recipes;
+    case 'orders.json': return STATE.orders;
+    case 'session.json': return STATE.session;
+    case 'inventory.json': return STATE.inventory;
+    case 'errors.json': return STATE.errors;
+    case 'packaging.json': return STATE.packaging;
+    case 'cleaning.json': return STATE.cleaning;
+    case 'quality.json': return STATE.quality;
+    case 'factory_pro_db.json': return STATE.proDb;
+    case 'finished.json': return STATE.finished;
+    case 'wip.json': return STATE.wip;
+    case 'sales.json': return STATE.sales;
+    case 'daily.json': return STATE.daily;
+    case 'payroll.json': {
+      try { const b = JSON.parse(localStorage.getItem(PAYROLL_LS_KEY) || 'null'); if (b) return b; } catch (e) {}
+      const m = _readLocal('payroll.json');
+      return m === undefined ? null : m;
+    }
+  }
+  return null;
+}
+const SAVE_HEALTH_KEY = 'GANACHTI_SAVE_HEALTH_V1';
+let _saveHealth = { files: {}, failures: 0, lastBackupAt: null };
+try { const _h = JSON.parse(localStorage.getItem(SAVE_HEALTH_KEY) || 'null'); if (_h && typeof _h === 'object') _saveHealth = Object.assign(_saveHealth, _h); } catch (e) {}
+let _sessionFailures = 0;
+function persistSaveHealth() { try { localStorage.setItem(SAVE_HEALTH_KEY, JSON.stringify(_saveHealth)); } catch (e) {} }
+function noteSaveResult(name, ok, errorMsg) {
+  _saveHealth.files = _saveHealth.files || {};
+  const rec = _saveHealth.files[name] || (_saveHealth.files[name] = {});
+  rec.lastTryAt = new Date().toISOString();
+  if (ok) { rec.lastOkAt = rec.lastTryAt; rec.lastError = null; }
+  else { rec.lastErrorAt = rec.lastTryAt; rec.lastError = String(errorMsg || 'failed').slice(0, 200); _saveHealth.failures = (_saveHealth.failures || 0) + 1; _sessionFailures++; }
+  persistSaveHealth();
+}
+function storageUsage() {
+  let bytes = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && (k.indexOf('GANACHTI_DB_') === 0 || k === 'GANACHTI_MONTHLY_BROWSER_V1')) {
+      const v = localStorage.getItem(k) || '';
+      bytes += (k.length + v.length) * 2;
+    }
+  }
+  return { bytes: bytes, budget: 5242880 };
+}
+function showSaveBanner(msg) {
+  let b = document.getElementById('saveErrorBanner');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'saveErrorBanner';
+    b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#B91C1C;color:#fff;font-weight:800;font-size:13px;padding:9px 44px 9px 14px;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.35)';
+    b.innerHTML = '<button type="button" aria-label="إغلاق" style="position:absolute;left:8px;top:5px;background:transparent;border:0;color:#fff;font-size:17px;cursor:pointer">✕</button><span></span>';
+    b.querySelector('button').onclick = () => b.remove();
+    document.body.appendChild(b);
+  }
+  b.querySelector('span').textContent = msg;
+}
+function markCorrupt(name, rawText) {
+  STATE._corruptFiles = STATE._corruptFiles || {};
+  if (STATE._corruptFiles[name]) return;
+  STATE._corruptFiles[name] = new Date().toISOString();
+  try { localStorage.setItem('GANACHTI_DB_' + name + '.corrupt-' + Date.now(), String(rawText || '').slice(0, 2000000)); } catch (e) {}
+  showSaveBanner('⚠️ ملف تالف: ' + name + ' — اتحفظت نسخة منه ولم تتم الكتابة فوقه. راجع النسخة الاحتياطية قبل أي حفظ.');
+}
 const SERVER_MODE = (location.protocol === 'http:' || location.protocol === 'https:');
 let _apiAvailable = null; // null=unknown, true/false
 let _staticJsonAvailable = null; // null=unknown, true/false (cache static 404 once)
@@ -4083,7 +4151,8 @@ async function _probeApi() {
   return _apiAvailable;
 }
 function _readLocal(name) {
-  try { const ls = localStorage.getItem('GANACHTI_DB_' + name); if (ls) return JSON.parse(ls); } catch (e) {}
+  try { const ls = localStorage.getItem('GANACHTI_DB_' + name); if (ls) return JSON.parse(ls); }
+  catch (e) { try { markCorrupt(name, localStorage.getItem('GANACHTI_DB_' + name)); } catch (_) {} }
   return undefined;
 }
 function _writeLocal(name, data) {
@@ -4106,7 +4175,8 @@ async function readJSON(name, fallback) {
         if (!r.ok) { const local = _readLocal(name); return local !== undefined ? local : _seed(); }
         const txt = await r.text();
         if (!txt || txt === 'null') { const local = _readLocal(name); return local !== undefined ? local : _seed(); }
-        const data = JSON.parse(txt);
+        let data;
+        try { data = JSON.parse(txt); } catch (e) { markCorrupt(name, txt); const local = _readLocal(name); return local !== undefined ? local : _seed(); }
         _writeLocal(name, data); // keep a local mirror for offline/cloud mode
         return data;
       } catch (e) { const local = _readLocal(name); return local !== undefined ? local : _seed(); }
@@ -4122,7 +4192,8 @@ async function readJSON(name, fallback) {
       if (r.ok) {
         const txt = await r.text();
         if (txt && txt !== 'null') {
-          const data = JSON.parse(txt);
+          let data;
+          try { data = JSON.parse(txt); } catch (e) { markCorrupt(name, txt); const local = _readLocal(name); return local !== undefined ? local : _seed(); }
           _writeLocal(name, data);
           return data;
         }
@@ -4149,6 +4220,13 @@ async function readJSON(name, fallback) {
 }
 
 async function writeJSON(name, data) {
+  if (STATE._corruptFiles && STATE._corruptFiles[name] && !(data && data.__forceWrite)) {
+    const msg = 'حفظ مرفوض للملف التالف: ' + name + ' — استعد من نسخة احتياطية أولًا';
+    noteSaveResult(name, false, msg);
+    showSaveBanner('⛔ ' + msg);
+    writeJSON.lastResult = { ok: false, mode: 'blocked-corrupt', error: msg, file: name, at: new Date().toISOString() };
+    return false;
+  }
   const localOk = _writeLocal(name, data); // always keep a local mirror
   // schedule cloud sync (debounced) when signed in
   try { if (typeof cloudSchedulePush === 'function') cloudSchedulePush(name); } catch (e) {}
@@ -4162,14 +4240,28 @@ async function writeJSON(name, data) {
           body: JSON.stringify(data, null, 2)
         });
         if (r.status === 401) { window.location.href = '/__login'; return false; }
-        if (r.ok) return true;
+        if (r.ok) { noteSaveResult(name, true); writeJSON.lastResult = { ok: true, mode: 'server', file: name, at: new Date().toISOString() }; return true; }
+        noteSaveResult(name, localOk, localOk ? null : 'server write failed (status ' + r.status + ')');
+        if (!localOk) showSaveBanner('⚠️ فشل حفظ الملف: ' + name + ' — مساحة التخزين ممتلئة غالبًا. صدّر نسخة احتياطية فورًا.');
+        writeJSON.lastResult = { ok: !!localOk, mode: 'local-fallback', error: localOk ? null : 'write failed', file: name, at: new Date().toISOString() };
         return localOk; // API failed: keep local
-      } catch (e) { return localOk; }
+      } catch (e) {
+        noteSaveResult(name, localOk, localOk ? null : ('network: ' + (e && e.message || e)));
+        if (!localOk) showSaveBanner('⚠️ فشل حفظ الملف: ' + name + ' — مساحة تخزين المتصفح ممتلئة. صدّر نسخة احتياطية فورًا.');
+        writeJSON.lastResult = { ok: !!localOk, mode: 'local-catch', error: localOk ? null : String(e && e.message || e), file: name, at: new Date().toISOString() };
+        return localOk;
+      }
     }
     // Static hosting (no backend): local mirror is the source of truth
+    noteSaveResult(name, localOk, localOk ? null : 'localStorage write failed (quota?)');
+    if (!localOk) showSaveBanner('⚠️ فشل حفظ الملف: ' + name + ' — مساحة تخزين المتصفح ممتلئة. صدّر نسخة احتياطية فورًا.');
+    writeJSON.lastResult = { ok: !!localOk, mode: 'local', error: localOk ? null : 'write failed', file: name, at: new Date().toISOString() };
     return localOk;
   }
   if (!STATE.dirHandle) {
+    noteSaveResult(name, localOk, localOk ? null : 'localStorage write failed (quota?)');
+    if (!localOk) showSaveBanner('⚠️ فشل حفظ الملف: ' + name + ' — مساحة تخزين المتصفح ممتلئة. صدّر نسخة احتياطية فورًا.');
+    writeJSON.lastResult = { ok: !!localOk, mode: 'local', error: localOk ? null : 'write failed', file: name, at: new Date().toISOString() };
     if (localOk) return true;
     toast('فشل: مسافة التخزين ممتلئة', 'danger'); return false;
   }
@@ -4372,7 +4464,7 @@ async function loadAll() {
   // === ENHANCEMENT v2: تحميل ملفات الإضافات الجديدة ===
   STATE.errors = await readJSON('errors.json', { errors: [], customTypes: [] });
   migrateBaseQtyRecipes();
-  try { await saveRecipes(); await saveOrders(); } catch(e){}
+  try { if (!((STATE._corruptFiles || {})['recipes.json'])) await saveRecipes(); if (!((STATE._corruptFiles || {})['orders.json'])) await saveOrders(); } catch(e){}
   STATE.packaging = await readJSON('packaging.json', null);
   if (!STATE.packaging) {
     STATE.packaging = { items: JSON.parse(JSON.stringify(DEFAULT_PACKAGING)), transactions: [] };
@@ -4424,10 +4516,16 @@ async function saveFinished() { return await writeJSON('finished.json', STATE.fi
 async function saveWip() { return await writeJSON('wip.json', STATE.wip); }
 async function autoBackupIfDue(force) {
   ensureProDb();
-  if (!STATE.dirHandle) return { done: false, reason: 'no-folder' };
   const settings = STATE.proDb.settings || (STATE.proDb.settings = {});
   const nowMs = Date.now();
   if (!force && settings.lastAutoBackup && (nowMs - new Date(settings.lastAutoBackup).getTime()) < 12 * 3600 * 1000) return { done: false, reason: 'not-due' };
+  if (!STATE.dirHandle) {
+    const fname = downloadBackupJSON();
+    settings.lastAutoBackup = nowISO();
+    await saveProDb().catch(() => {});
+    await auditLog(force ? 'backup.auto_force' : 'backup.auto', 'نسخة احتياطية تلقائية (تنزيل مباشر): ' + fname);
+    return { done: true, file: fname, via: 'blob' };
+  }
   const stamp = nowISO().replace(/[:T]/g, '-').slice(0, 19);
   const fname = 'auto_backup_' + stamp + '.json';
   const data = buildBackupObject();
@@ -4460,13 +4558,13 @@ async function autoBackupNow() {
 }
 
 async function createBackup() {
-  if (!STATE.dirHandle) return false;
+  if (!STATE.dirHandle) { const f = downloadBackupJSON(); toast('📱 لا يوجد مجلد مربوط — تم تنزيل النسخة الاحتياطية: ' + f, 'success'); return true; }
   try {
     const ts = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
     const backupsDir = await STATE.dirHandle.getDirectoryHandle('backups', { create: true });
     const thisBackup = await backupsDir.getDirectoryHandle(ts, { create: true });
-    // نسخ ملفات JSON الأصلية
-    for (const name of ['recipes.json', 'orders.json', 'session.json', 'inventory.json', 'errors.json', 'packaging.json', 'cleaning.json', 'quality.json', 'factory_pro_db.json']) {
+    // نسخ ملفات JSON الأصلية (القائمة المركزية DATA_FILES)
+    for (const name of DATA_FILES.filter(n => n !== 'payroll.json')) {
       try {
         const src = await STATE.dirHandle.getFileHandle(name);
         const file = await src.getFile();
@@ -4474,7 +4572,12 @@ async function createBackup() {
         const w = await dst.createWritable();
         await w.write(await file.text());
         await w.close();
-      } catch (_) {}
+      } catch (_) {
+        try {
+          const val = backupStateForFile(name);
+          if (val != null) { const dst = await thisBackup.getFileHandle(name, { create: true }); const w = await dst.createWritable(); await w.write(JSON.stringify(val, null, 2)); await w.close(); }
+        } catch (__) {}
+      }
     }
     // إضافة snapshot من نظام الحضور (localStorage)
     try {
@@ -4486,27 +4589,14 @@ async function createBackup() {
         await w.close();
       }
     } catch (_) {}
-    // ملف موحّد للنسخة الاحتياطية
+    // ملف موحّد للنسخة الاحتياطية (نفس buildBackupObject المركزي بكل الملفات)
     try {
-      const unified = {
-        version: 'GanachtiPlus-Unified-v1',
-        backup_at: nowISO(),
-        recipes: STATE.recipes,
-        orders: STATE.orders,
-        session: STATE.session,
-        inventory: STATE.inventory,
-        errors: STATE.errors,
-        packaging: STATE.packaging,
-        cleaning: STATE.cleaning,
-        quality: STATE.quality,
-        proDb: STATE.proDb,
-        payroll: (() => { try { return JSON.parse(localStorage.getItem('GANACHTI_MONTHLY_BROWSER_V1') || 'null'); } catch { return null; } })(),
-      };
       const dst = await thisBackup.getFileHandle('unified-backup.json', { create: true });
       const w = await dst.createWritable();
-      await w.write(JSON.stringify(unified, null, 2));
+      await w.write(JSON.stringify(buildBackupObject(), null, 2));
       await w.close();
     } catch (_) {}
+    _saveHealth.lastBackupAt = nowISO(); persistSaveHealth();
     toast('تم حفظ نسخة احتياطية موحدة كاملة (تركيبات + أوامر + مخزون + لوتات وتشغيلات + حضور)', 'success');
     return true;
   } catch (e) {
@@ -5027,29 +5117,63 @@ function mergeDuplicateMaterials() {
 function buildBackupObject() {
   ensureProDb();
   const clone = v => { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; } };
-  return {
-    app: 'Ganachti Plus', schema: 8, exportedAt: nowISO(),
-    recipes: clone(STATE.recipes), orders: clone(STATE.orders), session: clone(STATE.session), inventory: clone(STATE.inventory),
-    errors: clone(STATE.errors), packaging: clone(STATE.packaging), cleaning: clone(STATE.cleaning), quality: clone(STATE.quality),
-    proDb: clone(STATE.proDb),
-    payroll: (() => { try { return JSON.parse(localStorage.getItem('GANACHTI_MONTHLY_BROWSER_V1') || 'null'); } catch (e) { return null; } })(),
-  };
+  const out = { app: 'Ganachti Plus', schema: 8, backupVersion: 2, exportedAt: nowISO(), files: [] };
+  for (const name of DATA_FILES) {
+    const key = BACKUP_KEY_BY_FILE[name];
+    const val = backupStateForFile(name);
+    out[key] = clone(val);
+    let bytes = 0;
+    try { bytes = JSON.stringify(val || null).length; } catch (e) {}
+    out.files.push({ name: name, key: key, exists: val != null, bytes: bytes });
+  }
+  out.payrollBlob = out.payroll;
+  return out;
+}
+function countBackupKey(obj, key) {
+  if (!obj || typeof obj !== 'object') return 0;
+  const d = obj[key];
+  if (!d || typeof d !== 'object') return 0;
+  if (key === 'recipes') return Array.isArray(d.recipes) ? d.recipes.length : 0;
+  if (key === 'orders') return Array.isArray(d.orders) ? d.orders.length : 0;
+  if (key === 'inventory') return Array.isArray(d.materials) ? d.materials.length : 0;
+  if (key === 'errors') return Array.isArray(d.errors) ? d.errors.length : 0;
+  if (key === 'packaging' || key === 'cleaning') return Array.isArray(d.items) ? d.items.length : 0;
+  if (key === 'quality') return Array.isArray(d.checks) ? d.checks.length : 0;
+  if (key === 'finished' || key === 'wip') return Array.isArray(d.items) ? d.items.length : 0;
+  if (key === 'sales') return Array.isArray(d.orders) ? d.orders.length : 0;
+  if (key === 'daily') return Array.isArray(d.entries) ? d.entries.length : 0;
+  if (key === 'payroll') return Array.isArray(d.emps) ? d.emps.length : 0;
+  if (key === 'proDb') return Array.isArray(d.lots) ? d.lots.length : 0;
+  return 0;
 }
 function validateBackupObject(obj) {
   const issues = [];
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, issues: [{ severity: 'danger', message: 'الملف ليس نسخة احتياطية صالحة' }], counts: {} };
   const counts = {
-    recipes: Array.isArray(obj.recipes && obj.recipes.recipes) ? obj.recipes.recipes.length : 0,
-    orders: Array.isArray(obj.orders && obj.orders.orders) ? obj.orders.orders.length : 0,
-    materials: Array.isArray(obj.inventory && obj.inventory.materials) ? obj.inventory.materials.length : 0,
-    lots: Array.isArray(obj.proDb && obj.proDb.lots) ? obj.proDb.lots.length : 0,
+    recipes: countBackupKey(obj, 'recipes'),
+    orders: countBackupKey(obj, 'orders'),
+    materials: countBackupKey(obj, 'inventory'),
+    lots: countBackupKey(obj, 'proDb'),
     batches: Array.isArray(obj.proDb && obj.proDb.batches) ? obj.proDb.batches.length : 0,
     audit: Array.isArray(obj.proDb && obj.proDb.audit) ? obj.proDb.audit.length : 0,
+    finished: countBackupKey(obj, 'finished'),
+    wip: countBackupKey(obj, 'wip'),
+    sales: countBackupKey(obj, 'sales'),
+    daily: countBackupKey(obj, 'daily'),
+    errorsList: countBackupKey(obj, 'errors'),
+    packagingItems: countBackupKey(obj, 'packaging'),
+    cleaningItems: countBackupKey(obj, 'cleaning'),
+    qualityChecks: countBackupKey(obj, 'quality'),
+    payrollEmps: countBackupKey(obj, 'payroll'),
   };
   if (!obj.recipes || !Array.isArray(obj.recipes.recipes)) issues.push({ severity: 'danger', message: 'لا توجد قائمة تركيبات صالحة في النسخة' });
   if (!obj.orders || !Array.isArray(obj.orders.orders)) issues.push({ severity: 'danger', message: 'لا توجد قائمة أوامر صالحة في النسخة' });
   if (!obj.inventory) issues.push({ severity: 'warn', message: 'النسخة لا تحتوي مخزونًا — سيبقى المخزون الحالي كما هو' });
   if (!obj.proDb) issues.push({ severity: 'warn', message: 'النسخة قديمة ولا تحتوي قاعدة بيانات PRO — سيتم إنشاء قاعدة جديدة' });
+  if (!obj.finished) issues.push({ severity: 'warn', message: 'النسخة لا تحتوي مخزونًا تامًا — سيبقى الحالي كما هو' });
+  if (!obj.wip) issues.push({ severity: 'warn', message: 'النسخة لا تحتوي مخزون وسيط — سيبقى الحالي كما هو' });
+  if (!obj.sales) issues.push({ severity: 'warn', message: 'النسخة لا تحتوي طلبيات مبيعات — سيبقى الحالي كما هو' });
+  if (!obj.daily) issues.push({ severity: 'warn', message: 'النسخة لا تحتوي سجلات العمل اليومي — سيبقى الحالي كما هو' });
   return { ok: !issues.some(i => i.severity === 'danger'), issues, counts };
 }
 async function applyBackupObject(obj) {
@@ -5065,10 +5189,16 @@ async function applyBackupObject(obj) {
   if (obj.packaging) STATE.packaging = clone(obj.packaging);
   if (obj.cleaning) STATE.cleaning = clone(obj.cleaning);
   if (obj.quality) STATE.quality = clone(obj.quality);
+  if (obj.finished) STATE.finished = clone(obj.finished);
+  if (obj.wip) STATE.wip = clone(obj.wip);
+  if (obj.sales) STATE.sales = clone(obj.sales);
+  if (obj.daily) STATE.daily = clone(obj.daily);
   STATE.proDb = obj.proDb ? clone(obj.proDb) : defaultProDb(); ensureProDb();
   await migrateUserPins();
+  try { if (STATE._corruptFiles) { for (const fn of DATA_FILES) delete STATE._corruptFiles[fn]; } } catch (e) {}
   await saveRecipes(); await saveOrders(); await saveSession(); await saveInventory();
   await saveErrors(); await savePackaging(); await saveCleaning(); await saveQuality(); await saveProDb();
+  await saveFinished(); await saveWip(); await saveSales(); await saveDaily();
   // استرجاع بيانات الحضور/المرتبات كمان لو النسخة الاحتياطية فيها
   if (obj.payroll && typeof obj.payroll === 'object') {
     try { localStorage.setItem(PAYROLL_LS_KEY, JSON.stringify(obj.payroll)); _payrollMirrorRaw = ''; await mirrorPayrollToFile(true); } catch (e) {}
@@ -5079,11 +5209,11 @@ async function applyBackupObject(obj) {
 }
 function downloadBackupJSON() {
   const blob = new Blob([JSON.stringify(buildBackupObject(), null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = 'GanachtiPlus_Backup_' + proToday() + '.json'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  auditLog('backup.export', 'تصدير نسخة احتياطية JSON كاملة');
+  const fname = 'GanachtiPlus_Backup_' + proToday() + '.json';
+  triggerBlobDownload(blob, fname);
+  _saveHealth.lastBackupAt = nowISO(); persistSaveHealth();
+  auditLog('backup.export', 'تصدير نسخة احتياطية JSON كاملة: ' + fname);
+  return fname;
 }
 
 function runIntegrityCheck() {
@@ -6841,7 +6971,14 @@ document.getElementById('proRestoreFile')?.addEventListener('change', async (e) 
   try {
     const obj = JSON.parse(await file.text());
     const v = validateBackupObject(obj);
-    const body = `<div style="font-size:13px;line-height:2;">تركيبات: <strong>${v.counts.recipes || 0}</strong> • أوامر: <strong>${v.counts.orders || 0}</strong> • خامات: <strong>${v.counts.materials || 0}</strong><br>لوتات: <strong>${v.counts.lots || 0}</strong> • تشغيلات: <strong>${v.counts.batches || 0}</strong> • سجل تدقيق: <strong>${v.counts.audit || 0}</strong></div>`
+    const _cur = buildBackupObject();
+    const _label = { recipes: 'التركيبات', orders: 'الأوامر', inventory: 'الخامات', finished: 'مخزون تام', wip: 'وسيط', sales: 'طلبيات', daily: 'يومي', errors: 'أخطاء', packaging: 'تغليف', cleaning: 'تنظيف', quality: 'فحوصات جودة', payroll: 'مرتبات (موظفين)', proDb: 'لوتات PRO' };
+    const diffRows = Object.keys(_label).map(k => {
+      const curN = countBackupKey(_cur, k), newN = countBackupKey(obj, k), d = newN - curN;
+      return '<tr><td style="text-align:right;padding:3px 8px;border-bottom:1px solid var(--border);">' + _label[k] + '</td><td style="padding:3px 8px;border-bottom:1px solid var(--border);">' + curN + '</td><td style="padding:3px 8px;border-bottom:1px solid var(--border);font-weight:800;">' + newN + '</td><td style="padding:3px 8px;border-bottom:1px solid var(--border);color:' + (d === 0 ? 'var(--text-3)' : (d > 0 ? 'var(--success)' : 'var(--danger)')) + ';">' + (d > 0 ? '+' : '') + d + '</td></tr>';
+    }).join('');
+    const body = '<div style="font-size:13px;font-weight:800;">معاينة الفروقات قبل الاستعادة (الحالي ← النسخة):</div>'
+      + '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0;"><thead><tr><th style="text-align:right;padding:4px 8px;border-bottom:2px solid var(--border-l);">البيانات</th><th style="padding:4px 8px;border-bottom:2px solid var(--border-l);">الحالي</th><th style="padding:4px 8px;border-bottom:2px solid var(--border-l);">النسخة</th><th style="padding:4px 8px;border-bottom:2px solid var(--border-l);">الفرق</th></tr></thead><tbody>' + diffRows + '</tbody></table>'
       + (v.issues.length ? v.issues.map(i => '<div class="pro-issue">' + (i.severity === 'danger' ? proBadge('خطر', '#DC2626') : proBadge('تنبيه', '#D97706')) + '<div>' + esc(i.message) + '</div></div>').join('') : '')
       + '<div style="font-size:11.5px;color:var(--warning);margin-top:6px;">⚠️ الاستعادة هتستبدل البيانات الحالية. اتعملت نسخة تلقائية من الحالي قبل الاستعادة في المتصفح.</div>';
     openModal('⬆️ معاينة استعادة النسخة الاحتياطية', body, async () => {
@@ -6961,30 +7098,7 @@ $('#btnReload').addEventListener('click', async () => {
     toast('تم تحديث البيانات', 'success');
   }
 });
-$('#btnExport').addEventListener('click', async () => {
-  // باك أب موحّد: التركيبات + الأوامر + الجلسة + الحضور والمرتبات (من localStorage)
-  let payroll = null;
-  try {
-    const stored = localStorage.getItem('GANACHTI_MONTHLY_BROWSER_V1');
-    if (stored) payroll = JSON.parse(stored);
-  } catch {}
-  const fullBackup = {
-    version: 'GanachtiPlus-Unified-v1',
-    exported_at: nowISO(),
-    recipes: STATE.recipes,
-    orders: STATE.orders,
-    session: STATE.session,
-    payroll: payroll,
-  };
-  const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `GanachtiPlus-Full-Backup-${new Date().toISOString().slice(0,10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  toast('تم تصدير نسخة احتياطية موحدة (تركيبات + أوامر + حضور)', 'success');
-});
+$('#btnExport').addEventListener('click', () => { downloadBackupJSON(); });
 
 
 // ============== مرونة الخامات v6 — الواجهة ==============
@@ -11402,6 +11516,10 @@ function renderPro() {
       <div class="pro-kpi"><div class="lbl">لوتات متاحة</div><div class="val">${db.lots.filter(l => (Number(l.qtyRemaining) || 0) > 0).length}</div></div>
     </div>
     <div class="pro-card" style="margin-bottom:12px;">
+      <div style="font-weight:800;font-size:13px;margin-bottom:8px;">💾 صحة التخزين والنسخ الاحتياطي</div>
+      ${(() => { const u = storageUsage(); const pct = Math.min(100, Math.round(u.bytes / 5242880 * 1000) / 10); const lh = _saveHealth || { files: {} }; const lastOk = Object.values(lh.files || {}).map(f => f.lastOkAt).filter(Boolean).sort().pop(); const failedFiles = Object.entries(lh.files || {}).filter(([, f]) => f.lastError).map(([n]) => n); return '<div style="font-size:12px;line-height:1.9;">مساحة البيانات: <strong>' + (u.bytes / 1048576).toFixed(2) + ' MB</strong> من ~5 MB (' + pct + '%)' + (pct >= 80 ? ' <span style="color:var(--danger);font-weight:900;">⚠️ قربت تمتلئ — اعمل نسخة احتياطية</span>' : '') + '<br>آخر حفظ ناجح: <strong>' + esc(lastOk || '—') + '</strong> • آخر نسخة احتياطية: <strong>' + esc(lh.lastBackupAt || '—') + '</strong><br>فشل حفظ (الكل): <strong>' + (lh.failures || 0) + '</strong> • الجلسة دي: <strong>' + (_sessionFailures || 0) + '</strong>' + (failedFiles.length ? '<br>ملفات عليها أخطاء: <strong>' + esc(failedFiles.join(', ')) + '</strong>' : '') + '</div><div style="height:8px;background:var(--bg-3);border-radius:99px;margin-top:6px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:' + (pct >= 80 ? 'var(--danger)' : (pct >= 50 ? 'var(--warning)' : 'var(--success)')) + ';"></div></div>'; })()}
+    </div>
+    <div class="pro-card" style="margin-bottom:12px;">
       <div style="font-weight:800;font-size:13px;margin-bottom:8px;">☁️ المزامنة السحابية — نفس حساب جوجل على اللاب والفون</div>
       <div class="pro-actions" style="margin:0;">
         <button class="btn ghost sm" onclick="cloudSignIn()">☁️ دخول جوجل</button>
@@ -14199,7 +14317,7 @@ async function saveJarOverride(recipeId, valueStr) {
 // وتسري بين اللاب والفون في ثواني. محتاجة Client ID من Google Cloud Console.
 const CLOUD_DEFAULT_CLIENT_ID = '971560015940-3l4ppcj515dgu73jja20o0r9hph668em.apps.googleusercontent.com';
 const CLOUD_SCOPES = 'https://www.googleapis.com/auth/drive.appdata';
-const CLOUD_FILES = ['recipes.json', 'orders.json', 'inventory.json', 'finished.json', 'wip.json', 'sales.json', 'daily.json', 'factory_pro_db.json', 'packaging.json', 'errors.json', 'cleaning.json', 'quality.json', 'payroll.json', 'session.json'];
+const CLOUD_FILES = DATA_FILES.slice();
 let _cloudToken = null, _cloudTokenExp = 0, _cloudFileIds = {}, _cloudTokenClient = null, _cloudGisReady = false;
 let _cloudPushTimer = null, _cloudPushing = false, _cloudPending = new Set(), _cloudLastPush = 0;
 
