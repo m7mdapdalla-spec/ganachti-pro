@@ -2899,7 +2899,7 @@ header .stat-pill{display:none!important}
         </div>
 
         <div class="rule-box" style="background:var(--info-soft);border:1px dashed var(--info);color:var(--info);">
-          ℹ️ المخزون يُحسب تلقائياً من جرد آخر تاريخ مدخل، ويُخصم منه استهلاك كل أوامر الإنتاج بعد هذا التاريخ (مع تطبيق قواعد التصنيع: استبدال ستيفيا بأريثيرتول للداركات/الحساسية + نصف كمية الستيفيا للميلكات والاسبريدات العادية + البدائل المختارة في كل أمر + الملحقات اللي ليها خامة في الجرد زي الليثيسين والهيمونة).
+          ℹ️ المخزون يُحسب تلقائياً من جرد آخر تاريخ مدخل، ويُخصم منه استهلاك كل أوامر الإنتاج بعد هذا التاريخ (مع البدائل المختارة في كل أمر + الملحقات اللي ليها خامة في الجرد زي الليثيسين والهيمونة + محلي الملحق حسب اختيار التركيبة: سكرالوز 0.1 جم/كجم أو ستيفيا بيور 2.5 جم/كجم).
         </div>
 
         <div id="invList"></div>
@@ -3491,6 +3491,7 @@ const MATERIAL_ALIASES = {
   'PGPR': 'PGPR',
   'سكرالوز': 'مستخلص سكرالوز',
   'مستخلص سكرالوز': 'مستخلص سكرالوز',
+  'ستيفيا بيور': 'ستيفيا بيور',
   'مستخلص سيفيا': 'مستخلص سيبقا',
   'مستخلص سيبقا': 'مستخلص سيبقا',
   'فراولة': 'فراولة',
@@ -3682,12 +3683,10 @@ function orderRecipe(o) {
   const r = STATE.recipes.recipes.find(x => x.id === o.recipe_id);
   return r ? applyOrderOverrides(applySubs(r, o.subs), o) : null;
 }
-// الخامة اللي المكوّن بيسحب منها (مع قاعدة الستيفيا للسبريد)
+// الخامة اللي المكوّن بيسحب منها — المحلي بيتحسب زي ما هو مكتوب بالظبط من غير استبدال
 function ingredientMaterial(r, ing) {
   const name = (ing.n || ing.name || '').trim();
-  let material = ing._mat || normalizeMaterialName(name);
-  if (isSpreadRecipe(r) && /ستيفيا/.test(name) && isDarkOrAllergy(r)) material = 'ايرثيرتول';
-  return material;
+  return ing._mat || normalizeMaterialName(name);
 }
 // الملحقات اللي بتتخصم من المخزون (بس اللي ليها خامة متسجلة في الجرد)
 function additivesConsumption(r, qty) {
@@ -3754,18 +3753,10 @@ function calcOrderConsumption(order, _seen) {
       return;
     }
 
-    // 2) تطبيق قواعد التصنيع للاسبريدات
+    // المحلي بيتحسب زي ما هو مكتوب في التركيبة بالظبط (بليند أو إريثريتول عند نسبة السكر) —
+    // معزز التحلية (سكرالوز/بيور) بييجي من الملحقات حسب sweetenerBoost، من غير تقسيم ولا استبدال
     let material = ing._mat || normalizeMaterialName(name);
     if (!ing._mat && name === 'ليثيسين') material = getEmulsifierName(r).replace('الصويا', 'صويا');
-    if (isSpread && /ستيفيا/.test(name)) {
-      if (isDarkAllergy) {
-        // الداركات والحساسية: استبدال الستيفيا بالأريثيرتول (نفس الكمية)
-        material = 'ايرثيرتول';
-      } else {
-        // الميلكات وغير الداركات: استخدام نصف الكمية فقط
-        kg = kg / 2;
-      }
-    }
 
     // خامة ليها اسم معروف بس مش متسجلة في الجرد → تنبيه «غير معرفة» بدل «نفذت»
     if (material && STATE.inventory && !inventoryMaterialNames().includes(material)) material = null;
@@ -3888,6 +3879,15 @@ function recipeIngHas(r, keywords) {
   });
 }
 
+// نموذج المحليات بالمصنع: الحشو الأساسي (بليند/إريثريتول) جوه الـ100% بنسبة السكر،
+// ومعزز التحلية (سكرالوز 0.1 جم/كجم أو ستيفيا بيور 2.5 جم/كجم) ملحق خارج الـ100% — البيور بدل السكرالوز.
+function recipeSweetenerBoost(r) {
+  if (!r) return 'none';
+  if (['sucralose', 'stevia_pure', 'none'].includes(r.sweetenerBoost)) return r.sweetenerBoost;
+  if (r.sweetenerVariant === 'stevia_pure' || /ستيفيا بيور/.test(String(r.name || '')) || recipeIngHas(r, ['ستيفيا بيور'])) return 'stevia_pure';
+  if (recipeHasErythritol(r)) return 'sucralose';
+  return 'none';
+}
 // تحديد إذا الملحق ينطبق على هذه التركيبة (قواعد آلية + appliesTo + category)
 function additiveApplies(a, r) {
   if (!r) return false;
@@ -3922,6 +3922,7 @@ function additiveApplies(a, r) {
   // ⛔ الحلاوة: هيمونة فقط (0.4%) — بدون ليثيسين وبدون أويل بيندر. المربى: بدون أي إضافات.
   const _isHalawa = (r.category === 'حلاوة') || /حلاو/i.test(r.name || '');
   const _isJam = (r.category === 'مربى') || /مرب[ىي]/i.test(r.name || '');
+  if (rule === 'pure_boost') return recipeSweetenerBoost(r) === 'stevia_pure' && !isDrink;
   if (_isJam) return false; // المربى مستقلة بذاتها - ممنوع أي إضافات تلقائية
   if (_isHalawa) {
     // مسموح هيمونة فقط (تضاف كنسبة محددة في الريسيبي أو يدويًا) — نمنع أي إضافة تلقائية أخرى
@@ -3953,8 +3954,8 @@ function additiveApplies(a, r) {
 
   if (rule === 'drink_only')    return isDrink;
   if (rule === 'non_drink')     return !isDrink;
-  // السكرالوز مقرون دايماً بالأريثيرتول (بأي هجاء) — وكمان في السبريد الدارك/الحساسية اللي الستيفيا فيه بتتبدل بأريثيرتول
-  if (rule === 'if_erythritol') return !r.skipAutoSucralose && (recipeHasErythritol(r) || (isSpreadRecipe(r) && hasStevia(r) && isDarkOrAllergy(r)));
+  // السكرالوز الملحق: 0.1 جم/كجم — يشتغل بس لو خانة «معزز التحلية» في التركيبة مضبوطة على سكرالوز (البيور بيحل محله)
+  if (rule === 'if_erythritol') return recipeSweetenerBoost(r) === 'sucralose' && !isDrink;
 
   // 3) appliesTo القديم - حسب النوع المكتشف
   const types = (a.appliesTo || 'الكل').split(',').map(s => s.trim());
@@ -4322,7 +4323,7 @@ async function mirrorPayrollToFile(force) {
 function migrateBaseQtyRecipes(){
   const _rv = (STATE.recipes && STATE.recipes.schemaVersion) || 1;
   const _ov = (STATE.orders && STATE.orders.schemaVersion) || 1;
-  if (_rv >= 2 && _ov >= 2) return false;
+  if (_rv >= 3 && _ov >= 3) return false;
   let _beforeR = null, _beforeO = null;
   try {
     _beforeR = JSON.stringify(STATE.recipes || null);
@@ -4458,23 +4459,36 @@ function migrateBaseQtyRecipes(){
     }
     try { ensureRecipeSteps(); } catch(e){}
     try {
-      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 2;
-      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 2;
+      for (const r of recs) {
+        const _hasPure = (r.ingredients || []).some(i => /ستيفيا بيور/.test(i.name || i.n || ''));
+        const _isPureVar = r.sweetenerVariant === 'stevia_pure' || /ستيفيا بيور/.test(r.name || '');
+        if (_isPureVar || _hasPure) {
+          r.sweetenerBoost = 'stevia_pure';
+          if (Array.isArray(r.ingredients)) r.ingredients = r.ingredients.filter(i => !/ستيفيا بيور/.test(i.name || i.n || ''));
+        } else if (!['sucralose', 'stevia_pure', 'none'].includes(r.sweetenerBoost)) {
+          r.sweetenerBoost = recipeHasErythritol(r) ? 'sucralose' : 'none';
+        }
+        if (['erythritol_stevia', 'erythritol_sucralose', 'erythritol_stevia_pure'].includes(r.sweet)) r.sweet = 'erythritol';
+      }
+    } catch(e) {}
+    try {
+      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 3;
+      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 3;
       const _pend = STATE._pendingMigrationAudits || (STATE._pendingMigrationAudits = []);
       try {
         const _bR = _beforeR ? JSON.parse(_beforeR) : null;
         const _bBy = new Map(((_bR && _bR.recipes) || []).map(x => [x.code, JSON.stringify(x)]));
         for (const r of ((STATE.recipes && STATE.recipes.recipes) || [])) {
           const b = _bBy.get(r.code);
-          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v2: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 2 } });
-          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v2: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 2 } });
+          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v3: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 3 } });
+          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v3: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 3 } });
         }
         const _bO = _beforeO ? JSON.parse(_beforeO) : null;
         const _boBy = new Map(((_bO && _bO.orders) || []).map(x => [x.number, JSON.stringify(x)]));
         for (const o of ((STATE.orders && STATE.orders.orders) || [])) {
           const b = _boBy.get(o.number);
-          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v2: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 2 } });
-          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v2: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 2 } });
+          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v3: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 3 } });
+          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v3: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 3 } });
         }
       } catch(e) {}
     } catch(e) {}
@@ -7166,7 +7180,7 @@ function subsBoxHTML(r, qty, subs, orderId) {
     const baseMat = ingredientMaterial(r, { name: orig });
     const fam = familyOfMaterial(baseMat);
     const chosen = subs[orig] || baseMat;
-    const need = (isSpreadRecipe(r) && /ستيفيا/.test(orig) && !isDarkOrAllergy(r) && !subs[orig]) ? kg / 2 : kg;
+    const need = kg;
     const a = avail[chosen] === undefined ? undefined : avail[chosen] - (used[chosen] || 0);
     if (chosen) used[chosen] = (used[chosen] || 0) + need;
     let status;
@@ -7634,9 +7648,7 @@ function recipeFormHTML(r) {
             <label>نوع المحلي</label>
             <select id="fSweet">
               <option value="stevia_blend" ${r.sweet==='stevia_blend'?'selected':''}>سكر ستيفيا بليند</option>
-              <option value="erythritol_stevia" ${r.sweet==='erythritol_stevia'?'selected':''}>إريثريتول + ستيفيا (مع منشّط)</option>
-              <option value="erythritol_sucralose" ${r.sweet==='erythritol_sucralose'?'selected':''}>إريثريتول + سكرالوز (مع منشّط)</option>
-              <option value="erythritol_stevia_pure" ${r.sweet==='erythritol_stevia_pure'?'selected':''}>إريثريتول + ستيفيا بيور (2.5×)</option>
+              <option value="erythritol" ${r.sweet==='erythritol'?'selected':''}>إريثريتول (الحشو الأساسي)</option>
               <option value="normal" ${r.sweet==='normal'?'selected':''}>سكر عادي مطحون</option>
               <option value="date_sugar" ${r.sweet==='date_sugar'?'selected':''}>سكر تمر</option>
               <option value="none" ${r.sweet==='none'?'selected':''}>بدون محلي</option>
@@ -7646,6 +7658,14 @@ function recipeFormHTML(r) {
             <label>النسبة %</label>
             <input id="fSweetPct" type="number" min="0" max="100" step="0.1" value="${r.sweetPct || 0}">
           </div>
+        </div>
+        <div style="margin-top:8px;">
+          <label>معزز التحلية الملحق (خارج الـ100% — جرامات)</label>
+          <select id="fSweetBoost">
+            <option value="none" ${recipeSweetenerBoost(r)==='none'?'selected':''}>بدون معزز</option>
+            <option value="sucralose" ${recipeSweetenerBoost(r)==='sucralose'?'selected':''}>سكرالوز — 0.1 جم/كجم (10 جم لكل 100 كجم)</option>
+            <option value="stevia_pure" ${recipeSweetenerBoost(r)==='stevia_pure'?'selected':''}>ستيفيا بيور — 2.5 جم/كجم (25 جم لكل 10 كجم) بدل السكرالوز</option>
+          </select>
         </div>
       </div>
 
@@ -7828,6 +7848,7 @@ function readRecipeForm() {
     unit: $('#fUnit').value.trim() || 'كجم',
     sweet: $('#fSweet').value,
     sweetPct: Number($('#fSweetPct').value) || 0,
+    ...($('#fSweetBoost') ? { sweetenerBoost: $('#fSweetBoost').value } : {}),
     coconut: fats.coconut || 0,
     spreadOil: fats.spreadOil || 0,
     olein: fats.olein || 0,
@@ -8700,28 +8721,24 @@ function buildManufacturingRules(r, qty) {
     html += '</div>';
   }
 
-  // 4) قاعدة المحلي
-  if (hasStevia(r)) {
-    const steviaIng = getSteviaIngredient(r);
-    const steviaPct = Number(steviaIng.pct ?? steviaIng.percentage) || 0;
-    const steviaKg = (steviaPct / 100) * qty;
-
-    if (isDarkOrAllergy(r)) {
-      html += '<div class="mfg-box mfg-rule-erythritol">';
-      html += '<div class="mfg-title">🍬 قاعدة استبدال الستيفيا بالأريثيرتول (للداركات والحساسية)</div>';
-      html += `<div class="mfg-row mfg-warn">⚠️ <strong>استبدل سكر ستيفيا بليند بـ "أريثيرتول مطحون + سكرالوز"</strong></div>`;
-      html += `<div class="mfg-row">• كمية الأريثيرتول (مطحون): <strong>${fmt(steviaKg, 3)} كجم</strong></div>`;
-      html += `<div class="mfg-row">• السكرالوز: حسب الملحقات (مقرون دائماً بالأريثيرتول)</div>`;
-      html += `<div class="mfg-row">📌 يجب <strong>طحن الأريثيرتول</strong> قبل الإضافة</div>`;
-      html += `<div class="mfg-row">📌 يُضاف <strong>في آخر التركيبة</strong> بعد جميع المكونات</div>`;
-      html += `<div class="mfg-row">📌 يُضاف <strong>تدريجياً</strong> — لا تضع الكمية كاملة مرة واحدة</div>`;
-      html += '</div>';
-    } else {
-      // ميلكات وباقي الاسبريدات (غير الداركات والحساسية)
-      html += '<div class="mfg-box mfg-rule-stevia-half">';
-      html += '<div class="mfg-title">🥛 قاعدة نصف كمية الستيفيا (للميلكات وغير الداركات)</div>';
-      html += `<div class="mfg-row">• الكمية المسجّلة في التركيبة: <strong>${fmt(steviaPct, 2)}% = ${fmt(steviaKg, 3)} كجم</strong></div>`;
-      html += `<div class="mfg-row mfg-highlight">✅ <strong>الكمية الفعلية المطلوب إضافتها: ${fmt(steviaKg / 2, 3)} كجم (نصف الكمية فقط)</strong></div>`;
+  // 4) نموذج المحلي بالمصنع: حشو أساسي جوه الـ100% + معزز ملحق بره الـ100%
+  {
+    const boost = recipeSweetenerBoost(r);
+    const hasBlend = recipeIngHas(r, ['بليند']);
+    const hasEryB = recipeHasErythritol(r);
+    if (hasBlend || hasEryB || boost !== 'none') {
+      html += '<div class="mfg-box mfg-rule-sweetener">';
+      html += '<div class="mfg-title">🍬 المحلي في التركيبة دي</div>';
+      if (hasBlend) {
+        const bi = getSteviaIngredient(r);
+        const bp = bi ? (Number(bi.pct ?? bi.percentage) || 0) : 0;
+        html += `<div class="mfg-row">• سكر ستيفيا بليند: <strong>${fmt(bp, 2)}%</strong> = <strong>${fmt(bp / 100 * qty, 3)} كجم</strong> — يتحط بنفس نسبة السكر المسجلة بالظبط (من غير تقسيم ولا استبدال).</div>`;
+      }
+      if (hasEryB) {
+        html += `<div class="mfg-row">• إريثريتول (حشو التحلية الأساسي): يُطحن ويُضاف في آخر التركيبة على نِسَب تدريجيًا.</div>`;
+      }
+      if (boost === 'sucralose') html += `<div class="mfg-row">• سكرالوز ملحق (خارج الـ100%): <strong>0.1 جم/كجم</strong> = <strong>${fmt(qty * 0.1, 1)} جم</strong> لهذه الكمية.</div>`;
+      else if (boost === 'stevia_pure') html += `<div class="mfg-row mfg-highlight">• ستيفيا بيور ملحق (خارج الـ100%، بدل السكرالوز): <strong>2.5 جم/كجم</strong> = <strong>${fmt(qty * 2.5, 1)} جم</strong> لهذه الكمية.</div>`;
       html += '</div>';
     }
   }
@@ -8767,7 +8784,7 @@ function buildManufacturingRules(r, qty) {
   const otherEx = isAllergy ? 'الكاكاو أو الرز أو البولي ديكستروز' : 'اللبن أو الكاكاو أو الرز أو البولي ديكستروز';
   html += `<div class="mfg-row"><strong>3️⃣ باقي المكونات</strong> — زي <strong style="color:#374151;">${otherEx}</strong>: تُضاف <strong>تدريجياً بكميات قليلة</strong> عشان متتكتلش داخل الكونش</div>`;
   let __step = 4;
-  html += `<div class="mfg-row"><strong>${__step}️⃣ السكر في الآخر</strong> — يُضاف <strong>بعد كل المكونات</strong> و<strong style="color:#BE185D;">على نسب (شوية شوية كل فترة)</strong> لحد ما يخلص، مش مرة واحدة${recipeHasErythritol(r) ? ' — وفي تركيبات الأريثيرتول: يُطحن أولاً ويُضاف آخر المكونات تدريجياً' + ((hasStevia(r) && isDarkOrAllergy(r)) ? ' + السكرالوز' : '') : ''}</div>`;
+  html += `<div class="mfg-row"><strong>${__step}️⃣ السكر في الآخر</strong> — يُضاف <strong>بعد كل المكونات</strong> و<strong style="color:#BE185D;">على نسب (شوية شوية كل فترة)</strong> لحد ما يخلص، مش مرة واحدة${recipeHasErythritol(r) ? ' — وفي تركيبات الأريثيرتول: يُطحن أولاً ويُضاف آخر المكونات تدريجياً' + (recipeSweetenerBoost(r) === 'sucralose' ? ' + السكرالوز الملحق' : (recipeSweetenerBoost(r) === 'stevia_pure' ? ' + الستيفيا البيور الملحق' : '')) : ''}</div>`;
   __step++;
   if (ob.totalKg > 0) {
     html += `<div class="mfg-row mfg-highlight"><strong>${__step}️⃣ آخر خطوة قبل غلق الكونش بساعة</strong> — 🧊 <strong style="color:#1D4ED8;">الهيمونة + الأويل بيندر</strong> المُذوّبين في الشورتنج (بنفس وزنهما) يُضافوا <strong style="color:#1D4ED8;">قبل غلق الكونش بساعة</strong> ويفضلوا في الكونش ساعة كاملة</div>`;
@@ -8836,9 +8853,10 @@ function collectAllIngredients(r) {
       'stevia_blend': 'سكر ستيفيا بليند',
       'normal': 'سكر عادي مطحون',
       'date_sugar': 'سكر تمر',
-      'erythritol_stevia': 'إريثريتول + ستيفيا',
-      'erythritol_sucralose': 'إريثريتول + سكرالوز',
-      'erythritol_stevia_pure': 'إريثريتول + ستيفيا بيور',
+      'erythritol': 'سكر اريثريتول',
+      'erythritol_stevia': 'سكر اريثريتول',
+      'erythritol_sucralose': 'سكر اريثريتول',
+      'erythritol_stevia_pure': 'سكر اريثريتول',
     };
     list.push({ name: sweetMap[r.sweet] || 'محلي', percentage: r.sweetPct, cat: 'محليات' });
   }
@@ -8893,8 +8911,7 @@ function buildWorkerSheetHTML(o, r, qty, sortedIngs, logoSVG) {
   const _kind = inferRecipeKind(r);
   const isDrink = (_kind === 'مشروب' || _kind === 'بودر' || (r.category || '') === 'مشروبات');
   const ob = isDrink ? { totalKg: 0 } : getHymonOilBinder(r, qty);
-  const steviaHalf = !isDrink && hasStevia(r) && !isDarkOrAllergy(r);
-  const steviaToEry = !isDrink && hasStevia(r) && isDarkOrAllergy(r);
+  const boostKind = recipeSweetenerBoost(r);
 
   // توزيع الخامات على المراحل
   const stages = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
@@ -8929,10 +8946,6 @@ function buildWorkerSheetHTML(o, r, qty, sortedIngs, logoSVG) {
       note = `${k3(kg)} − ${k3(shortReserve)} للتذويب في المرحلة الأخيرة`;
       kg = kg - shortReserve;
     }
-    if (st === 4 && /ستيفيا/.test(nm)) {
-      if (steviaHalf) { note = `المسجّل ${k3(kg)} — بيتضاف النص بس`; kg = kg / 2; }
-      else if (steviaToEry) { name = 'أريثيرتول مطحون + سكرالوز'; note = 'بدل الستيفيا بليند'; }
-    }
     stages[st].push({ name, kg, note, add: !!ing._add });
   });
   if (roastOn && stages[0].length) stages[3].unshift({ name: 'المكسرات المحمّرة بزيتها', kg: roastOilKg + roastNutKg, note: 'من مرحلة التحمير — متتوزنش تاني', add: false, roasted: true });
@@ -8940,7 +8953,7 @@ function buildWorkerSheetHTML(o, r, qty, sortedIngs, logoSVG) {
 
   const totalKg = [1, 2, 3, 4, 5].reduce((s, st) => s + stages[st].reduce((a, x) => a + x.kg, 0), 0);
   const sugarKg = stages[4].reduce((s, i) => s + i.kg, 0);
-  const hasEryNow = recipeHasErythritol(r) || steviaToEry;
+  const hasEryNow = recipeHasErythritol(r);
 
   const _isHJ = (r.category === 'حلاوة' || r.category === 'مربى' || /حلاو|مرب[ىي]/.test(r.name || ''));
   const stageMeta = {
