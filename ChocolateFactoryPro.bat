@@ -9,7 +9,7 @@ REM Google sign-in refuses file:// (origin=null). Always open through local HTTP
 netstat -ano | findstr /R /C:"127.0.0.1:8765 .*LISTENING" >nul
 if errorlevel 1 (
   cd /d "%ROOT%"
-  start "Ganachti Local Server" /MIN "%PY%" -m http.server 8765 --bind 127.0.0.1
+  start "Ganachti Local Server" /MIN "%PY%" "%ROOT%tools\local_server.py" 8765
   timeout /t 2 /nobreak >nul
 )
 
