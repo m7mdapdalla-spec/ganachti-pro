@@ -4320,6 +4320,15 @@ async function mirrorPayrollToFile(force) {
 
 // ترحيل آمن لبيانات الحلاوة بالشوكولاتة (R061): الأساس = الحلاوة السادة + 6% إسباني + 7% هولندي
 function migrateBaseQtyRecipes(){
+  const _rv = (STATE.recipes && STATE.recipes.schemaVersion) || 1;
+  const _ov = (STATE.orders && STATE.orders.schemaVersion) || 1;
+  if (_rv >= 2 && _ov >= 2) return false;
+  let _beforeR = null, _beforeO = null;
+  try {
+    _beforeR = JSON.stringify(STATE.recipes || null);
+    _beforeO = JSON.stringify(STATE.orders || null);
+    try { localStorage.setItem('cfp_pre_migration_v2', JSON.stringify({ at: new Date().toISOString(), recipes: STATE.recipes, orders: STATE.orders }).slice(0, 4500000)); } catch(e) {}
+  } catch(e) {}
   try {
     const recs=(STATE.recipes&&STATE.recipes.recipes)||[];
     const r=recs.find(x=>x && (x.id==='rec_0061' || x.code==='R061'));
@@ -4448,7 +4457,29 @@ function migrateBaseQtyRecipes(){
       localStorage.setItem('ganachti_dec2026_sync_v3_ord75', '2026-12-26T03:55:00.000Z');
     }
     try { ensureRecipeSteps(); } catch(e){}
-  } catch(e){ console.warn('migrateBaseQtyRecipes', e); }
+    try {
+      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 2;
+      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 2;
+      const _pend = STATE._pendingMigrationAudits || (STATE._pendingMigrationAudits = []);
+      try {
+        const _bR = _beforeR ? JSON.parse(_beforeR) : null;
+        const _bBy = new Map(((_bR && _bR.recipes) || []).map(x => [x.code, JSON.stringify(x)]));
+        for (const r of ((STATE.recipes && STATE.recipes.recipes) || [])) {
+          const b = _bBy.get(r.code);
+          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v2: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 2 } });
+          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v2: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 2 } });
+        }
+        const _bO = _beforeO ? JSON.parse(_beforeO) : null;
+        const _boBy = new Map(((_bO && _bO.orders) || []).map(x => [x.number, JSON.stringify(x)]));
+        for (const o of ((STATE.orders && STATE.orders.orders) || [])) {
+          const b = _boBy.get(o.number);
+          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v2: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 2 } });
+          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v2: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 2 } });
+        }
+      } catch(e) {}
+    } catch(e) {}
+    return true;
+  } catch(e){ console.warn('migrateBaseQtyRecipes', e); return false; }
 }
 async function loadAll() {
   STATE.recipes = await readJSON('recipes.json', { additives: [], recipes: [] });
@@ -4463,8 +4494,8 @@ async function loadAll() {
   STATE.currentRecipeId = STATE.session.last_recipe;
   // === ENHANCEMENT v2: تحميل ملفات الإضافات الجديدة ===
   STATE.errors = await readJSON('errors.json', { errors: [], customTypes: [] });
-  migrateBaseQtyRecipes();
-  try { if (!((STATE._corruptFiles || {})['recipes.json'])) await saveRecipes(); if (!((STATE._corruptFiles || {})['orders.json'])) await saveOrders(); } catch(e){}
+  const _migRan = migrateBaseQtyRecipes();
+  if (_migRan) { try { if (!((STATE._corruptFiles || {})['recipes.json'])) await saveRecipes(); if (!((STATE._corruptFiles || {})['orders.json'])) await saveOrders(); } catch(e){} }
   STATE.packaging = await readJSON('packaging.json', null);
   if (!STATE.packaging) {
     STATE.packaging = { items: JSON.parse(JSON.stringify(DEFAULT_PACKAGING)), transactions: [] };
@@ -4481,6 +4512,7 @@ async function loadAll() {
   if (!STATE.proDb) { STATE.proDb = defaultProDb(); await saveProDb().catch(() => {}); }
   ensureProDb();
   await migrateUserPins();
+  try { const _pa = STATE._pendingMigrationAudits || []; STATE._pendingMigrationAudits = []; for (const _a of _pa) { try { await auditLog(_a.action, _a.text, _a.meta || {}); } catch(e){} } } catch(e){}
   autoBackupIfDue().catch(() => {});
   // === مخزون ديسمبر 2026: التام + الوسيط + طلبيات العملاء + العمل اليومى ===
   STATE.finished = await readJSON('finished.json', { items: [] });
@@ -4518,7 +4550,8 @@ async function autoBackupIfDue(force) {
   ensureProDb();
   const settings = STATE.proDb.settings || (STATE.proDb.settings = {});
   const nowMs = Date.now();
-  if (!force && settings.lastAutoBackup && (nowMs - new Date(settings.lastAutoBackup).getTime()) < 12 * 3600 * 1000) return { done: false, reason: 'not-due' };
+  const _lastB = [settings.lastAutoBackup, _saveHealth.lastBackupAt].filter(Boolean).sort().pop();
+  if (!force && _lastB && (nowMs - new Date(_lastB).getTime()) < 12 * 3600 * 1000) return { done: false, reason: 'not-due' };
   if (!STATE.dirHandle) {
     const fname = downloadBackupJSON();
     settings.lastAutoBackup = nowISO();
