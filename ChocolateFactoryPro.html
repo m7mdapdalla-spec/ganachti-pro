@@ -2690,6 +2690,7 @@ header .stat-pill{display:none!important}
       <button class="btn primary sm" id="btnPayroll" title="نظام الحضور والمرتبات" style="margin-left:6px;">🧾 الحضور والمرتبات</button>
       <button class="btn primary sm" id="btnRecords" title="سجلات المصنع والمخازن والجودة و R&D" style="margin-left:6px;">🗂️ سجلات المصنع</button>
       <button class="btn ghost sm" id="currentUserBtn" onclick="openSwitchUser()" title="تبديل المستخدم الحالي والصلاحيات">👤 المدير العام</button>
+      <button class="icon-btn" id="btnDeviceLock" onclick="lockDevice()" title="قفل الجهاز">🔒</button>
       <button class="icon-btn" id="btnBackup" title="نسخة احتياطية">💾</button>
       <button class="icon-btn" id="btnExport" title="تصدير JSON">📤</button>
       <button class="icon-btn" id="btnReload" title="إعادة تحميل">🔄</button>
@@ -3161,6 +3162,33 @@ header .stat-pill{display:none!important}
   <button class="btn primary" id="connectBtn" style="font-size:15px;padding:14px 28px;">📁 اختار المجلد</button>
   <button class="btn ghost sm" id="connectChangeBtn" style="margin-top:10px;display:none;">🔄 تغيير المجلد</button>
   <p style="font-size:12px;opacity:0.7;">البرنامج هيفتكر المجلد — المتصفح ممكن يطلب تأكيد سريع مرة واحدة في كل جلسة.</p>
+</div>
+
+<!-- DEVICE LOCK (WP-6) -->
+<div id="deviceLock" style="display:none;position:fixed;inset:0;z-index:12000;background:rgba(6,3,12,.94);align-items:center;justify-content:center;padding:16px;">
+  <div style="width:100%;max-width:400px;background:var(--bg-1);border:1.5px solid var(--border-l);border-radius:18px;padding:26px 22px;box-shadow:var(--shadow-lg);text-align:center;">
+    <div style="font-size:44px;">🔒</div>
+    <h2 style="margin:6px 0 2px;font-size:20px;">قفل الجهاز</h2>
+    <div style="font-size:12px;color:var(--text-3);margin-bottom:14px;">Ganachti Plus — لازم تدخل برقمك السري عشان تكمل</div>
+    <div id="lockMainBox">
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">المستخدم</label>
+      <select id="lockUser" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:10px;"></select>
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">الرقم السري</label>
+      <input id="lockPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:12px;" onkeydown="if(event.key==='Enter')unlockDevice();">
+      <div id="lockMsg" style="display:none;background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:700;margin-bottom:10px;"></div>
+      <button class="btn primary" id="lockOpenBtn" style="width:100%;padding:12px;" onclick="unlockDevice()">🔓 فتح البرنامج</button>
+      <button class="btn ghost sm" id="lockBioBtn" style="width:100%;margin-top:8px;" onclick="unlockBiometricFromLock()">👆 دخول بالبصمة</button>
+    </div>
+    <div id="lockChangeBox" style="display:none;">
+      <div style="background:var(--warning-soft);color:var(--warning);border-radius:8px;padding:9px 11px;font-size:12.5px;font-weight:700;margin-bottom:12px;">⚠️ الرقم السري الحالي رقم افتراضي — لازم تغيّره قبل ما تكمل.</div>
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">الرقم السري الجديد (4 أرقام على الأقل)</label>
+      <input id="lockNewPin" type="password" inputmode="numeric" autocomplete="new-password" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:10px;" onkeydown="if(event.key==='Enter')submitForcedPinChange();">
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">تأكيد الرقم الجديد</label>
+      <input id="lockNewPin2" type="password" inputmode="numeric" autocomplete="new-password" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:12px;" onkeydown="if(event.key==='Enter')submitForcedPinChange();">
+      <div id="lockChangeMsg" style="display:none;background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:700;margin-bottom:10px;"></div>
+      <button class="btn primary" style="width:100%;padding:12px;" onclick="submitForcedPinChange()">💾 حفظ الرقم الجديد وفتح البرنامج</button>
+    </div>
+  </div>
 </div>
 
 <!-- MODAL -->
@@ -4220,7 +4248,40 @@ async function readJSON(name, fallback) {
   }
 }
 
+const _cfpTabId = (() => { try { let t = sessionStorage.getItem('cfp_tab_id'); if (!t) { t = 'tab_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); sessionStorage.setItem('cfp_tab_id', t); } return t; } catch (e) { return 'tab_' + Math.random().toString(36).slice(2, 10); } })();
+async function _cfpAcquireLocalLock(timeoutMs) {
+  const KEY = 'cfp_write_lock_v1'; const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let cur = null;
+    try { cur = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    if (!cur || cur.tab === _cfpTabId || (Date.now() - Number(cur.at || 0) > 15000)) {
+      try { localStorage.setItem(KEY, JSON.stringify({ tab: _cfpTabId, at: Date.now() })); } catch (e) {}
+      const hb = setInterval(() => { try { const c2 = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c2 && c2.tab === _cfpTabId) localStorage.setItem(KEY, JSON.stringify({ tab: _cfpTabId, at: Date.now() })); } catch (e) {} }, 4000);
+      return () => { clearInterval(hb); try { const c3 = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c3 && c3.tab === _cfpTabId) localStorage.removeItem(KEY); } catch (e) {} };
+    }
+    await new Promise(r => setTimeout(r, 40));
+  }
+  return null;
+}
 async function writeJSON(name, data) {
+  try {
+    if (window.navigator && navigator.locks && navigator.locks.request && !(typeof STATE !== 'undefined' && STATE._cfpInWriteLock)) {
+      return await navigator.locks.request('ganachti-pro-write', { mode: 'exclusive' }, async () => {
+        STATE._cfpInWriteLock = true;
+        try { return await _cfpWriteJSONImpl(name, data); } finally { STATE._cfpInWriteLock = false; }
+      });
+    }
+  } catch (e) { /* fall through to localStorage lock */ }
+  const _rel = await _cfpAcquireLocalLock(6000);
+  if (!_rel) {
+    const msg = 'حفظ مرفوض مؤقتًا للملف: ' + name + ' — تبويب آخر بيحفظ دلوقتي. جرّب تاني بعد ثواني.';
+    try { if (typeof noteSaveResult === 'function') noteSaveResult(name, false, msg); if (typeof showSaveBanner === 'function') showSaveBanner('⛔ ' + msg); } catch (e) {}
+    writeJSON.lastResult = { ok: false, mode: 'tab-lock-timeout', error: msg, file: name, at: new Date().toISOString() };
+    return false;
+  }
+  try { return await _cfpWriteJSONImpl(name, data); } finally { _rel(); }
+}
+async function _cfpWriteJSONImpl(name, data) {
   if (STATE._corruptFiles && STATE._corruptFiles[name] && !(data && data.__forceWrite)) {
     const msg = 'حفظ مرفوض للملف التالف: ' + name + ' — استعد من نسخة احتياطية أولًا';
     noteSaveResult(name, false, msg);
@@ -4323,7 +4384,7 @@ async function mirrorPayrollToFile(force) {
 function migrateBaseQtyRecipes(){
   const _rv = (STATE.recipes && STATE.recipes.schemaVersion) || 1;
   const _ov = (STATE.orders && STATE.orders.schemaVersion) || 1;
-  if (_rv >= 3 && _ov >= 3) return false;
+  if (_rv >= 4 && _ov >= 4) return false;
   let _beforeR = null, _beforeO = null;
   try {
     _beforeR = JSON.stringify(STATE.recipes || null);
@@ -4460,6 +4521,12 @@ function migrateBaseQtyRecipes(){
     try { ensureRecipeSteps(); } catch(e){}
     try {
       for (const r of recs) {
+        if (!Number(r.revision)) r.revision = 1;
+        if (!r.approvalStatus) { r.approvalStatus = 'approved'; if (!r.approvedBy) r.approvedBy = 'النظام (ترحيل WP-6)'; }
+      }
+    } catch(e) {}
+    try {
+      for (const r of recs) {
         const _hasPure = (r.ingredients || []).some(i => /ستيفيا بيور/.test(i.name || i.n || ''));
         const _isPureVar = r.sweetenerVariant === 'stevia_pure' || /ستيفيا بيور/.test(r.name || '');
         if (_isPureVar || _hasPure) {
@@ -4472,23 +4539,23 @@ function migrateBaseQtyRecipes(){
       }
     } catch(e) {}
     try {
-      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 3;
-      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 3;
+      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 4;
+      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 4;
       const _pend = STATE._pendingMigrationAudits || (STATE._pendingMigrationAudits = []);
       try {
         const _bR = _beforeR ? JSON.parse(_beforeR) : null;
         const _bBy = new Map(((_bR && _bR.recipes) || []).map(x => [x.code, JSON.stringify(x)]));
         for (const r of ((STATE.recipes && STATE.recipes.recipes) || [])) {
           const b = _bBy.get(r.code);
-          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v3: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 3 } });
-          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v3: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 3 } });
+          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v4: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 4 } });
+          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v4: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 4 } });
         }
         const _bO = _beforeO ? JSON.parse(_beforeO) : null;
         const _boBy = new Map(((_bO && _bO.orders) || []).map(x => [x.number, JSON.stringify(x)]));
         for (const o of ((STATE.orders && STATE.orders.orders) || [])) {
           const b = _boBy.get(o.number);
-          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v3: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 3 } });
-          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v3: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 3 } });
+          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v4: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 4 } });
+          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v4: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 4 } });
         }
       } catch(e) {}
     } catch(e) {}
@@ -4526,6 +4593,7 @@ async function loadAll() {
   if (!STATE.proDb) { STATE.proDb = defaultProDb(); await saveProDb().catch(() => {}); }
   ensureProDb();
   await migrateUserPins();
+  try { if (typeof populateDeviceLockUsers === 'function') populateDeviceLockUsers(); } catch(e){}
   try { const _pa = STATE._pendingMigrationAudits || []; STATE._pendingMigrationAudits = []; for (const _a of _pa) { try { await auditLog(_a.action, _a.text, _a.meta || {}); } catch(e){} } } catch(e){}
   autoBackupIfDue().catch(() => {});
   // === مخزون ديسمبر 2026: التام + الوسيط + طلبيات العملاء + العمل اليومى ===
@@ -4662,7 +4730,7 @@ function proRound(n, d) { const p = Math.pow(10, d == null ? 3 : d); return Math
 function defaultProDb() {
   return {
     schema: 1, createdAt: nowISO(), updatedAt: nowISO(),
-    settings: { currency: 'جنية', shelfLifeDays: 365, expiryAlertDays: 30, lowStockPct: 20, qcTolerancePct: 5, qcCriticalPct: 10 },
+    settings: { currency: 'جنية', shelfLifeDays: 365, expiryAlertDays: 30, lowStockPct: 20, qcTolerancePct: 5, qcCriticalPct: 10, sessionTimeoutMin: 15 },
     users: [
       { id: 'u_admin', name: 'المدير العام', role: 'admin', pin: '1234', active: true },
       { id: 'u_eng', name: 'مهندس الإنتاج', role: 'engineer', pin: '1111', active: true },
@@ -4677,7 +4745,7 @@ function ensureProDb() {
   if (!STATE.proDb || typeof STATE.proDb !== 'object') STATE.proDb = defaultProDb();
   const db = STATE.proDb;
   if (!db.schema) db.schema = 1;
-  db.settings = Object.assign({ currency: 'جنية', shelfLifeDays: 365, expiryAlertDays: 30, lowStockPct: 20, qcTolerancePct: 5, qcCriticalPct: 10 }, db.settings || {});
+  db.settings = Object.assign({ currency: 'جنية', shelfLifeDays: 365, expiryAlertDays: 30, lowStockPct: 20, qcTolerancePct: 5, qcCriticalPct: 10, sessionTimeoutMin: 15 }, db.settings || {});
   ['lots', 'movements', 'batches', 'finished', 'shipments', 'audit', 'imports'].forEach(k => { if (!Array.isArray(db[k])) db[k] = []; });
   if (!Array.isArray(db.users) || !db.users.length) db.users = defaultProDb().users;
   if (!db.session || typeof db.session !== 'object') db.session = { currentUserId: db.users[0].id };
@@ -4729,36 +4797,77 @@ function _sha256Hex(bytes) {
   }
   return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
-async function hashPin(pin) {
-  const raw = 'cfp-v1:' + String(pin == null ? '' : pin);
-  const bytes = new TextEncoder().encode(raw);
+async function _sha256Text(text) {
+  const bytes = new TextEncoder().encode(String(text));
   try {
     if (window.crypto && crypto.subtle) {
       const buf = await crypto.subtle.digest('SHA-256', bytes);
-      return 'sha256:' + [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
     }
   } catch (e) {}
-  return 'sha256:' + _sha256Hex(bytes);
+  return _sha256Hex(bytes);
+}
+async function hashPin(pin, salt) {
+  const p = String(pin == null ? '' : pin);
+  if (salt) {
+    // هاش مملّح ×1000 جولة (WP-6 O-03): sha256s:<salt>:<hex> — بحساب JS نقي سريع ومتسق في كل المتصفحات
+    const _enc = new TextEncoder();
+    let cur = _sha256Hex(_enc.encode('cfp-v2:' + salt + ':' + p));
+    for (let i = 1; i < 1000; i++) cur = _sha256Hex(_enc.encode(cur + ':' + salt + ':' + p));
+    return 'sha256s:' + salt + ':' + cur;
+  }
+  return 'sha256:' + (await _sha256Text('cfp-v1:' + p)); // قديم بدون ملح — للتحقق من الهاشات القديمة فقط
+}
+function _newPinSalt() {
+  try {
+    const a = new Uint8Array(16); crypto.getRandomValues(a);
+    return [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return Math.random().toString(16).slice(2) + Date.now().toString(16); }
+}
+async function makeSaltedPin(pin) {
+  const salt = _newPinSalt();
+  return { salt: salt, pinHash: await hashPin(pin, salt) };
+}
+async function upgradeUserPinHash(user, pin) {
+  if (!user || pin == null || String(pin) === '') return false;
+  if (user.pinHash && String(user.pinHash).indexOf('sha256s:') === 0) return false;
+  const m = await makeSaltedPin(pin);
+  user.pinSalt = m.salt; user.pinHash = m.pinHash;
+  return true;
 }
 async function verifyPin(user, pin) {
   if (!user) return false;
-  if (user.pinHash) return (await hashPin(pin)) === user.pinHash;
-  if (user.pin != null) return String(pin == null ? '' : pin) === String(user.pin); // توافق مع نسخة قديمة
-  return !pin;
+  if (pin == null || String(pin) === '') return false; // الرقم الفاضي مرفوض دايمًا (WP-6 O-03)
+  const p = String(pin);
+  if (user.pinHash) {
+    const h = String(user.pinHash);
+    if (h.indexOf('sha256s:') === 0) {
+      const parts = h.split(':');
+      const salt = parts[1] || user.pinSalt || '';
+      return !!salt && (await hashPin(p, salt)) === h;
+    }
+    const _legacy = await hashPin(p);
+    return _legacy === h || _legacy.replace('sha256:', '') === h.replace('sha256:', ''); // هاش قديم بدون ملح (بالبادئة أو بدونها)
+  }
+  if (user.pin != null) return p === String(user.pin); // توافق مع نسخة قديمة قبل الترحيل
+  return false;
 }
 async function migrateUserPins() {
   ensureProDb();
   let changed = false;
+  const _legacyDefaultHashes = [];
+  for (const _dp of DEFAULT_PINS) _legacyDefaultHashes.push(await hashPin(_dp));
   for (const u of STATE.proDb.users) {
-    if (u.pinHash) {
-      if (u.pin != null) { delete u.pin; changed = true; }
-      continue;
-    }
     if (u.pin != null) {
-      u.pinHash = await hashPin(u.pin);
+      const m = await makeSaltedPin(u.pin);
+      u.pinSalt = m.salt; u.pinHash = m.pinHash;
       u.defaultPin = DEFAULT_PINS.includes(String(u.pin));
       delete u.pin;
       changed = true;
+    } else if (u.pinHash) {
+      if (String(u.pinHash).indexOf('sha256s:') !== 0 && (_legacyDefaultHashes.includes(String(u.pinHash)) || _legacyDefaultHashes.some(_x => _x.replace('sha256:', '') === String(u.pinHash).replace('sha256:', '')))) {
+        if (!u.defaultPin) { u.defaultPin = true; changed = true; }
+      }
     }
   }
   if (changed) { try { await saveProDb(); } catch (e) {} }
@@ -4768,9 +4877,9 @@ function currentUser() { ensureProDb(); return STATE.proDb.users.find(u => u.id 
 function userRoleLabel(role) { return { admin: 'مدير النظام', engineer: 'مهندس إنتاج', storekeeper: 'أمين مخزن', operator: 'مشرف إنتاج', viewer: 'مشاهد' }[role] || role || ''; }
 const PRO_PERMISSIONS = {
   admin: ['*'],
-  engineer: ['recipe.view', 'recipe.edit', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view'],
-  storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'finished.dispatch', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
-  operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view'],
+  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit'],
+  storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'cleaning.edit', 'finished.dispatch', 'sales.deliver', 'order.print', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
+  operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit'],
   viewer: ['recipe.view', 'order.print', 'finished.view'],
 };
 function canDo(action) { const u = currentUser(); if (!u) return false; const perms = PRO_PERMISSIONS[u.role] || []; return perms.includes('*') || perms.includes(action); }
@@ -4778,18 +4887,31 @@ function requireDo(action) {
   if (canDo(action)) return true;
   const u = currentUser();
   toast('⛔ صلاحية ' + userRoleLabel(u && u.role) + ' لا تسمح بهذا الإجراء. بدّل المستخدم من زر المستخدم أعلى الشاشة.', 'danger');
+  try { if (typeof auditLog === 'function') auditLog('perm.denied', 'محاولة إجراء بدون صلاحية: ' + action + ' — المستخدم ' + (u ? u.name : '') + ' (' + (u ? userRoleLabel(u.role) : '') + ')', { action: action }).catch(() => {}); } catch (e) {}
   return false;
 }
-async function setCurrentUser(userId, pin) {
+async function setCurrentUser(userId, pin, opts) {
+  opts = opts || {};
   ensureProDb();
   const u = STATE.proDb.users.find(x => x.id === userId);
   if (!u || u.active === false) { toast('المستخدم غير موجود أو معطّل', 'danger'); return false; }
-  if (pin != null && !(await verifyPin(u, pin))) { toast('❌ الرقم السري غير صحيح', 'danger'); return false; }
+  if (!opts.skipPinCheck && pin != null) {
+    if (!(await verifyPin(u, pin))) {
+      toast('❌ الرقم السري غير صحيح', 'danger');
+      try { await auditLog('user.pin.denied', 'محاولة دخول برقم سري خاطئ للمستخدم ' + u.name, { userId: u.id }); } catch (e) {}
+      return false;
+    }
+    if (pin) { try { await upgradeUserPinHash(u, pin); } catch (e) {} }
+  }
   STATE.proDb.session.currentUserId = u.id; STATE.currentUserId = u.id;
   await saveProDb(); updateUserChip();
   await auditLog('user.switch', 'تم التبديل إلى ' + u.name + ' (' + userRoleLabel(u.role) + ')');
   if (typeof renderPro === 'function') renderPro();
   toast('👤 المستخدم الحالي: ' + u.name, 'success');
+  if (u.defaultPin && !opts.skipForcePinChange && typeof showDeviceLock === 'function') {
+    showDeviceLock({ forceChangeFor: u.id });
+    toast('⚠️ الرقم الحالي افتراضي — غيّره فورًا عشان تكمل', 'warning');
+  }
   return true;
 }
 function updateUserChip() {
@@ -4798,6 +4920,126 @@ function updateUserChip() {
   btn.textContent = u ? ('👤 ' + u.name + ' • ' + userRoleLabel(u.role)) : '👤 مستخدم';
   btn.title = 'تبديل المستخدم الحالي والصلاحيات';
 }
+
+// ============== قفل الجهاز عند الفتح (WP-6 O-01/O-03) ==============
+function deviceLockTimeoutMs() {
+  try { ensureProDb(); const m = Number(STATE.proDb.settings.sessionTimeoutMin); if (isFinite(m) && m > 0) return m * 60000; } catch (e) {}
+  return 15 * 60000;
+}
+function populateDeviceLockUsers(preserveId) {
+  const sel = document.getElementById('lockUser'); if (!sel) return;
+  ensureProDb();
+  const users = (STATE.proDb.users || []).filter(u => u.active !== false);
+  const cur = preserveId || STATE.currentUserId || (STATE.proDb.session && STATE.proDb.session.currentUserId);
+  sel.innerHTML = users.map(u => '<option value="' + esc(u.id) + '"' + (u.id === cur ? ' selected' : '') + '>' + esc(u.name) + ' — ' + esc(userRoleLabel(u.role)) + '</option>').join('') || '<option value="">— جاري تحميل المستخدمين —</option>';
+}
+function showDeviceLock(opts) {
+  opts = opts || {};
+  const el = document.getElementById('deviceLock'); if (!el) return;
+  STATE._deviceUnlocked = false;
+  populateDeviceLockUsers(opts.forceChangeFor || opts.userId);
+  const main = document.getElementById('lockMainBox'), chg = document.getElementById('lockChangeBox');
+  if (opts.forceChangeFor) {
+    STATE._forceChangeUserId = opts.forceChangeFor;
+    if (main) main.style.display = 'none';
+    if (chg) chg.style.display = 'block';
+    const h = document.getElementById('lockChangeMsg'); if (h) h.style.display = 'none';
+    setTimeout(() => { const i = document.getElementById('lockNewPin'); if (i) i.focus(); }, 60);
+  } else {
+    if (main) main.style.display = 'block';
+    if (chg) chg.style.display = 'none';
+    setTimeout(() => { const i = document.getElementById('lockPin'); if (i) i.focus(); }, 60);
+  }
+  el.style.display = 'flex';
+}
+function hideDeviceLock() {
+  const el = document.getElementById('deviceLock'); if (el) el.style.display = 'none';
+}
+function _lockMsg(txt) {
+  const m = document.getElementById('lockMsg'); if (!m) return;
+  m.textContent = txt; m.style.display = txt ? 'block' : 'none';
+}
+function _completeDeviceUnlock(u) {
+  STATE._deviceUnlocked = true; STATE._lastActivity = Date.now();
+  STATE._lockAttempts = 0; STATE._lockUntil = 0;
+  hideDeviceLock();
+  try { auditLog('user.unlock', 'فتح الجهاز: ' + (u ? u.name : '') + ' (' + (u ? userRoleLabel(u.role) : '') + ')').catch(() => {}); } catch (e) {}
+}
+function lockDevice() {
+  if (STATE._deviceUnlocked) { try { auditLog('user.lock', 'قفل الجهاز يدويًا').catch(() => {}); } catch (e) {} }
+  STATE._deviceUnlocked = false;
+  showDeviceLock({ userId: STATE.currentUserId });
+}
+async function unlockDevice() {
+  const sel = document.getElementById('lockUser');
+  const pinEl = document.getElementById('lockPin');
+  const u = (STATE.proDb.users || []).find(x => x.id === (sel ? sel.value : ''));
+  if (!u) { _lockMsg('المستخدمين لسه بيتحملوا… استنى ثانية وجرّب تاني.'); return; }
+  if (STATE._lockUntil && Date.now() < STATE._lockUntil) {
+    _lockMsg('⛔ محاولات خاطئة كتير — استنى ' + Math.ceil((STATE._lockUntil - Date.now()) / 1000) + ' ثانية وجرّب تاني.');
+    return;
+  }
+  const pin = pinEl ? pinEl.value : '';
+  const ok = await verifyPin(u, pin);
+  if (!ok) {
+    STATE._lockAttempts = (STATE._lockAttempts || 0) + 1;
+    if (STATE._lockAttempts >= 5) { STATE._lockUntil = Date.now() + 60000; STATE._lockAttempts = 0; }
+    _lockMsg('❌ الرقم السري غير صحيح' + (STATE._lockUntil > Date.now() ? ' — تم القفل دقيقة واحدة' : ''));
+    if (pinEl) { pinEl.value = ''; pinEl.focus(); }
+    try { await auditLog('user.pin.denied', 'محاولة فتح جهاز برقم خاطئ للمستخدم ' + u.name, { userId: u.id }); } catch (e) {}
+    return;
+  }
+  try { await upgradeUserPinHash(u, pin); } catch (e) {}
+  const okSet = await setCurrentUser(u.id, null, { skipPinCheck: true, skipForcePinChange: true });
+  if (!okSet) { _lockMsg('تعذر فتح الجلسة — جرّب تاني.'); return; }
+  if (u.defaultPin) {
+    _lockMsg('');
+    showDeviceLock({ forceChangeFor: u.id });
+    return;
+  }
+  _completeDeviceUnlock(u);
+  toast('👋 أهلاً ' + u.name + ' — تم فتح البرنامج', 'success');
+}
+async function submitForcedPinChange() {
+  const uid2 = STATE._forceChangeUserId || STATE.currentUserId;
+  const u = (STATE.proDb.users || []).find(x => x.id === uid2);
+  const m = document.getElementById('lockChangeMsg');
+  const fail = t => { if (m) { m.textContent = t; m.style.display = 'block'; } };
+  if (!u) { fail('المستخدم مش موجود — اقفل وافتح البرنامج تاني.'); return; }
+  const n1 = (document.getElementById('lockNewPin') || {}).value || '';
+  const n2 = (document.getElementById('lockNewPin2') || {}).value || '';
+  if (n1.length < 4) { fail('الرقم الجديد لازم 4 أرقام على الأقل.'); return; }
+  if (n1 !== n2) { fail('الرقمان الجديدان مش متطابقين.'); return; }
+  if (DEFAULT_PINS.includes(n1)) { fail('ممنوع استخدام رقم افتراضي معروف (1234/1111…) — اختار رقم خاص بيك.'); return; }
+  const salted = await makeSaltedPin(n1);
+  u.pinSalt = salted.salt; u.pinHash = salted.pinHash; u.defaultPin = false;
+  await saveProDb();
+  try { await auditLog('user.pin.change', 'تغيير إجباري للرقم السري الافتراضي للمستخدم ' + u.name, { userId: u.id }); } catch (e) {}
+  STATE._forceChangeUserId = '';
+  _completeDeviceUnlock(u);
+  toast('✅ تم تغيير الرقم السري — البرنامج مفتوح دلوقتي', 'success');
+}
+async function unlockBiometricFromLock() {
+  const ok = await loginBiometric();
+  if (!ok) return;
+  const u = currentUser();
+  if (u && u.defaultPin) { showDeviceLock({ forceChangeFor: u.id }); return; }
+  if (u) _completeDeviceUnlock(u);
+}
+window.lockDevice = lockDevice;
+window.unlockDevice = unlockDevice;
+window.submitForcedPinChange = submitForcedPinChange;
+window.unlockBiometricFromLock = unlockBiometricFromLock;
+try {
+  ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (STATE._deviceUnlocked) STATE._lastActivity = Date.now(); }, { passive: true }));
+  setInterval(() => {
+    if (STATE._deviceUnlocked && STATE._lastActivity && (Date.now() - STATE._lastActivity) > deviceLockTimeoutMs()) {
+      try { auditLog('user.lock.idle', 'قفل تلقائي بعد فترة خمول').catch(() => {}); } catch (e) {}
+      lockDevice();
+      toast('🔒 اتقفل الجهاز تلقائيًا بعد فترة خمول — ادخل رقمك السري تاني', 'warning');
+    }
+  }, 20000);
+} catch (e) {}
 
 // ============== دخول بالبصمة / Face ID (WebAuthn Passkey) ==============
 function _b64urlToBuf(s) {
@@ -4834,6 +5076,14 @@ async function registerBiometric(userId) {
     const cid = _bufToB64url(cred.rawId);
     u.webauthnIds = u.webauthnIds || [];
     if (!u.webauthnIds.includes(cid)) u.webauthnIds.push(cid);
+    try {
+      let _spki = '';
+      if (cred.response && cred.response.getPublicKey) { const _pk = cred.response.getPublicKey(); if (_pk) _spki = _bufToB64url(_pk); }
+      if (_spki) {
+        u.webauthn = u.webauthn || [];
+        if (!u.webauthn.some(c => c.id === cid)) u.webauthn.push({ id: cid, spki: _spki, alg: -7, createdAt: nowISO() });
+      }
+    } catch (e) {}
     await saveProDb();
     if (typeof auditLog === 'function') await auditLog('user.biometric.register', 'تسجيل بصمة للمستخدم ' + u.name);
     toast('✅ تم تسجيل البصمة لهذا المستخدم على الجهاز ده', 'success');
@@ -4843,6 +5093,43 @@ async function registerBiometric(userId) {
     return false;
   }
 }
+function _ecdsaDerToRaw(sig) {
+  const b = new Uint8Array(sig);
+  if (b.length === 64) return b;
+  let p = 0;
+  if (b[p++] !== 0x30) return b;
+  let len = b[p++];
+  if (len & 0x80) { const n = len & 0x7f; len = 0; for (let i = 0; i < n; i++) len = (len << 8) | b[p++]; }
+  const readInt = () => {
+    if (b[p++] !== 0x02) return null;
+    const l = b[p++]; let v = b.slice(p, p + l); p += l;
+    while (v.length > 32 && v[0] === 0) v = v.slice(1);
+    const out = new Uint8Array(32); out.set(v, 32 - v.length); return out;
+  };
+  const r = readInt(), s = readInt();
+  if (!r || !s) return b;
+  const out = new Uint8Array(64); out.set(r, 0); out.set(s, 32); return out;
+}
+async function _verifyWebAuthnAssertion(assertion, user, cred, expectedChallengeBuf) {
+  try {
+    const clientDataJSON = new Uint8Array(assertion.response.clientDataJSON);
+    const cd = JSON.parse(new TextDecoder().decode(clientDataJSON));
+    if (cd.type !== 'webauthn.get') return false;
+    if (cd.challenge !== _bufToB64url(expectedChallengeBuf)) return false;
+    const authData = new Uint8Array(assertion.response.authenticatorData);
+    if (authData.length < 37) return false;
+    const flags = authData[32];
+    if (!(flags & 1)) return false; // UP إلزامي — وUV مطلوب في خيارات الـceremony نفسها فيفرضه المتصفح/الأصيل قبل إصدار التوقيع
+    const rpId = cd.rpId || location.hostname;
+    const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)));
+    for (let i = 0; i < 32; i++) if (authData[i] !== rpHash[i]) return false;
+    const pub = await crypto.subtle.importKey('spki', _b64urlToBuf(cred.spki), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const clientHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataJSON));
+    const data = new Uint8Array(authData.length + 32); data.set(authData, 0); data.set(clientHash, authData.length);
+    const sig = _ecdsaDerToRaw(assertion.response.signature);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, sig, data);
+  } catch (e) { return false; }
+}
 async function loginBiometric() {
   try {
     ensureProDb();
@@ -4851,16 +5138,29 @@ async function loginBiometric() {
     (STATE.proDb.users || []).forEach(u => {
       if (u.active === false) return;
       (u.webauthnIds || []).forEach(id => creds.push({ type: 'public-key', id: _b64urlToBuf(id) }));
+      (u.webauthn || []).forEach(c => { if (c && c.id && !(u.webauthnIds || []).includes(c.id)) creds.push({ type: 'public-key', id: _b64urlToBuf(c.id) }); });
     });
-    if (!creds.length) { toast('مفيش بصمة مسجّلة لسه — سجّل بصمة من «تبديل المستخدم» أولًا', 'warning'); return false; }
+    if (!creds.length) { toast('مفيش بصمة مسجّلة لسه — سجل بصمة من «تبديل المستخدم» أولًا', 'warning'); return false; }
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
     const assertion = await navigator.credentials.get({
-      publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: creds, userVerification: 'required', timeout: 60000 }
+      publicKey: { challenge: challenge, allowCredentials: creds, userVerification: 'required', timeout: 60000 }
     });
     if (!assertion) { toast('تم إلغاء الدخول بالبصمة', 'warning'); return false; }
     const cid = _bufToB64url(assertion.rawId);
-    const u = STATE.proDb.users.find(x => (x.webauthnIds || []).includes(cid));
+    const u = STATE.proDb.users.find(x => (x.webauthnIds || []).includes(cid) || (x.webauthn || []).some(c => c.id === cid));
     if (!u) { toast('البصمة مش مسجّلة على الجهاز ده', 'danger'); return false; }
-    await setCurrentUser(u.id, null);
+    const cred = (u.webauthn || []).find(c => c.id === cid);
+    if (!cred || !cred.spki) {
+      toast('البصمة دي مسجلة من غير مفتاح تحقق — سجّل البصمة تاني من «تبديل المستخدم» عشان تتفعل', 'danger');
+      try { await auditLog('user.biometric.denied', 'دخول ببصمة قديمة بدون مفتاح تحقق: ' + u.name); } catch (e) {}
+      return false;
+    }
+    if (!(await _verifyWebAuthnAssertion(assertion, u, cred, challenge))) {
+      toast('❌ فشل التحقق من توقيع البصمة — تم رفض الدخول', 'danger');
+      try { await auditLog('user.biometric.denied', 'فشل التحقق من توقيع البصمة للمستخدم ' + u.name); } catch (e) {}
+      return false;
+    }
+    await setCurrentUser(u.id, null, { skipForcePinChange: true });
     if (typeof auditLog === 'function') await auditLog('user.biometric.login', 'دخول بالبصمة: ' + u.name);
     toast('👆 تم الدخول بالبصمة: ' + u.name, 'success');
     return true;
@@ -4875,11 +5175,55 @@ window.biometricAvailable = biometricAvailable;
 async function auditLog(action, details, meta) {
   try {
     ensureProDb(); const u = currentUser();
-    STATE.proDb.audit.push({ id: proUid('audit'), at: nowISO(), date: proToday(), userId: u ? u.id : '', userName: u ? u.name : '', role: u ? u.role : '', action: String(action || ''), details: String(details || ''), meta: meta || {} });
+    STATE.proDb.audit.push({ id: proUid('audit'), at: nowISO(), date: proToday(), userId: u ? u.id : '', userName: u ? u.name : '', role: u ? u.role : '', deviceId: (typeof _cloudDeviceId === 'function' ? _cloudDeviceId() : ''), action: String(action || ''), details: String(details || ''), meta: meta || {} });
     if (STATE.proDb.audit.length > 20000) STATE.proDb.audit.splice(0, STATE.proDb.audit.length - 20000);
     await saveProDb();
   } catch (e) {}
 }
+function _deepCloneCfp(x) { try { return JSON.parse(JSON.stringify(x == null ? {} : x)); } catch (e) { return {}; } }
+function _snapshotDiff(before, after, excludeKeys) {
+  const ex = excludeKeys || ['updated_at', '_printLog'];
+  const keys = Array.from(new Set(Object.keys(before || {}).concat(Object.keys(after || {})))).filter(k => !ex.includes(k));
+  const changed = [], b = {}, a = {};
+  const clip = v => { try { const t = JSON.stringify(v); return t && t.length > 1500 ? t.slice(0, 1500) + '…' : v; } catch (e) { return String(v); } };
+  for (const k of keys) {
+    const bv = before ? before[k] : undefined, av = after ? after[k] : undefined;
+    if (JSON.stringify(bv) !== JSON.stringify(av)) { changed.push(k); b[k] = clip(bv); a[k] = clip(av); }
+  }
+  return { keys: changed, before: b, after: a };
+}
+async function auditDiff(action, text, before, after, extraMeta) {
+  const d = _snapshotDiff(before || {}, after || {});
+  return auditLog(action, text, Object.assign({}, extraMeta || {}, { changedKeys: d.keys, before: d.before, after: d.after }));
+}
+function recipeRevisionInfo(r) {
+  if (!r) return { revision: 1, approvalStatus: 'approved', approvedBy: '', approvedAt: '' };
+  return {
+    revision: Number(r.revision) || 1,
+    approvalStatus: r.approvalStatus || 'approved',
+    approvedBy: r.approvedBy || '',
+    approvedAt: r.approvedAt || ''
+  };
+}
+function bumpRecipeRevision(r) {
+  r.revision = (Number(r.revision) || 1) + 1;
+  r.approvalStatus = 'draft'; r.approvedBy = ''; r.approvedAt = '';
+}
+window.approveRecipe = async (id) => {
+  if (typeof requireDo === 'function' && !requireDo('recipe.approve')) return;
+  const r = STATE.recipes.recipes.find(x => x.id === id);
+  if (!r) return;
+  const before = _deepCloneCfp(r);
+  const u = currentUser();
+  r.revision = Number(r.revision) || 1;
+  r.approvalStatus = 'approved';
+  r.approvedBy = u ? u.name : ''; r.approvedById = STATE.currentUserId || ''; r.approvedAt = nowISO();
+  r.updated_at = nowISO();
+  await saveRecipes();
+  await auditDiff('recipe.approve', 'اعتماد التركيبة ' + (r.code || '') + ' (' + (r.name || '') + ') إصدار v' + r.revision + ' بواسطة ' + (u ? u.name : ''), before, r, { code: r.code, revision: r.revision });
+  renderAll();
+  toast('✅ تم اعتماد التركيبة ' + (r.code || '') + ' إصدار v' + r.revision, 'success');
+};
 function proCurrency() { ensureProDb(); return STATE.proDb.settings.currency || 'جنية'; }
 function formatMoney(n) { return (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 0 }) + ' ' + proCurrency(); }
 function materialKey(name) {
@@ -6589,17 +6933,20 @@ function showRecipe(r) {
           <span>📂 ${esc(r.category)}</span>
           <span>⚖️ الوحدة: ${esc(r.unit || 'كجم')}</span>
           <span>🧪 ${ings.length} مكون في ${groups.length} مجموعات</span>
+          <span>🔖 إصدار v${Number(r.revision) || 1}</span>
+          <span>${r.approvalStatus === 'draft' ? '📝 مسودة' : '✅ معتمدة' + (r.approvedBy ? ' — ' + esc(r.approvedBy) : '')}</span>
         </div>
       </div>
       <div class="actions">
-        <button class="btn warning sm" onclick="newOrderFor('${r.id}')">🏭 أمر إنتاج</button>
-        <button class="btn ghost sm" onclick="editRecipe('${r.id}')">✎ تعديل</button>
+        <button class="btn warning sm" onclick="newOrderFor('${r.id}')" ${canDo('order.create') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>🏭 أمر إنتاج</button>
+        <button class="btn ghost sm" onclick="editRecipe('${r.id}')" ${canDo('recipe.edit') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>✎ تعديل</button>
+        ${r.approvalStatus === 'draft' ? `<button class="btn success sm" onclick="approveRecipe('${r.id}')" ${canDo('recipe.approve') ? '' : 'disabled title="الاعتماد للمدير/المهندس فقط"'}>✅ اعتماد الإصدار v${Number(r.revision) || 1}</button>` : ''}
         <button class="btn ghost sm" onclick="openRecipeSwap('${r.id}')" title="بدّل خامة بخامة من نفس المجموعة">🔁 بدائل</button>
-        <button class="btn ghost sm" onclick="duplicateRecipe('${r.id}')">📋 نسخ</button>
+        <button class="btn ghost sm" onclick="duplicateRecipe('${r.id}')" ${canDo('recipe.create') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>📋 نسخ</button>
         <button class="btn primary sm" onclick="printRecipeSingle('${r.id}')" title="طباعة صفحة A4 واحدة">🖨️ طباعة</button>
         <button class="btn accent sm" onclick="exportRecipePDF('${r.id}')" title="تصدير PDF صفحة A4 واحدة">📄 PDF</button>
         <button class="btn success sm" onclick="exportRecipeExcel('${r.id}')" title="تصدير Excel منسّق صفحة A4 واحدة">📊 Excel</button>
-        <button class="btn danger sm" onclick="deleteRecipe('${r.id}')">🗑</button>
+        <button class="btn danger sm" onclick="deleteRecipe('${r.id}')" ${canDo('recipe.delete') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>🗑</button>
       </div>
     </div>
 
@@ -6911,13 +7258,13 @@ function renderOrders() {
 
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
           <button class="btn warning sm" onclick="openConcheEditor('${o.id}')" title="تعديل الخامات الفعلية في الكونش دون تغيير الريسيبي الأساسية">⚗️ تعديل الكونش الفعلي</button>
-          <button class="btn primary sm" onclick="editOrder('${o.id}')">✎ تعديل بيانات الأمر</button>
+          <button class="btn primary sm" onclick="editOrder('${o.id}')" ${canDo('order.edit') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>✎ تعديل بيانات الأمر</button>
           <button class="btn sm" style="background:linear-gradient(135deg,#10B981,#059669);color:white;" onclick="openJarBreakdown('${o.id}')" title="عرض توزيع المكونات على البرطمانات">🫙 توزيع البرطمان</button>
           <button class="btn primary sm" onclick="openBatchExecution('${o.id}')" title="تسجيل الوزن الفعلي والفرق والهالك وتوزيع اللوتات">🧪 تنفيذ فعلي</button>
           <button class="btn success sm" onclick="setOrderStatus('${o.id}','منجز')">✓ منجز</button>
           <button class="btn ghost sm" onclick="setOrderStatus('${o.id}','قيد التنفيذ')">⏳ قيد التنفيذ</button>
           <button class="btn ghost sm" onclick="setOrderStatus('${o.id}','ملغي')">✕ إلغاء</button>
-          <button class="btn danger sm" onclick="deleteOrder('${o.id}')">🗑 حذف</button>
+          <button class="btn danger sm" onclick="deleteOrder('${o.id}')" ${canDo('order.edit') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>🗑 حذف</button>
         </div>
       `;
     } else {
@@ -7863,38 +8210,62 @@ function readRecipeForm() {
 }
 
 window.editRecipe = (id) => {
+  if (typeof requireDo === 'function' && !requireDo('recipe.edit')) return;
   const r = STATE.recipes.recipes.find(x => x.id === id);
   if (!r) return;
   window.__currentRecipeData = JSON.parse(JSON.stringify(r));
   openModal('تعديل الريسيبي', recipeFormHTML(r), async () => {
+    if (typeof requireDo === 'function' && !requireDo('recipe.edit')) return false;
     const data = readRecipeForm();
     if (!data) return false;
+    const before = _deepCloneCfp(r);
     Object.assign(r, data, { updated_at: nowISO() });
-    await saveRecipes();
+    bumpRecipeRevision(r);
+    const _ok = await saveRecipes();
+    if (_ok === false) {
+      Object.keys(r).forEach(k => { delete r[k]; });
+      Object.assign(r, before);
+      toast('❌ فشل حفظ تعديل الريسيبي — لم يتغير شيء في البيانات. جرّب تاني.', 'danger');
+      return false;
+    }
+    await auditDiff('recipe.edit', 'تعديل التركيبة ' + (r.code || '') + ' (' + (r.name || '') + ') — إصدار جديد v' + r.revision + ' (بانتظار الاعتماد)', before, r, { code: r.code, revision: r.revision });
     renderAll();
-    toast('تم حفظ التعديلات', 'success');
+    toast('تم حفظ التعديلات — إصدار v' + r.revision + ' مسودة لحد الاعتماد', 'success');
   });
   bindIngEditor();
 };
 
 $('#newRecipeBtn').addEventListener('click', () => {
+  if (typeof requireDo === 'function' && !requireDo('recipe.create')) return;
   window.__currentRecipeData = null;
   openModal('ريسيبي جديد', recipeFormHTML(), async () => {
+    if (typeof requireDo === 'function' && !requireDo('recipe.create')) return false;
     const data = readRecipeForm();
     if (!data) return false;
     const nextId = `rec_${String(STATE.recipes.recipes.length + 1).padStart(4, '0')}`;
-    STATE.recipes.recipes.push({
+    const _u = currentUser();
+    const _newRec = {
       id: nextId, ...data,
       created_at: nowISO(), updated_at: nowISO(),
-    });
-    await saveRecipes();
+      revision: 1, approvalStatus: 'draft', approvedBy: '', approvedAt: '',
+      createdById: STATE.currentUserId || '', createdBy: _u ? _u.name : '',
+    };
+    STATE.recipes.recipes.push(_newRec);
+    const _ok = await saveRecipes();
+    if (_ok === false) {
+      STATE.recipes.recipes = STATE.recipes.recipes.filter(x => x.id !== nextId);
+      toast('❌ فشل إضافة الريسيبي — لم يُحفظ شيء. جرّب تاني.', 'danger');
+      return false;
+    }
+    await auditDiff('recipe.create', 'إنشاء التركيبة ' + (_newRec.code || '') + ' (' + (_newRec.name || '') + ') إصدار v1 — مسودة', {}, _newRec, { code: _newRec.code, revision: 1 });
     renderAll();
-    toast('تم إضافة الريسيبي', 'success');
+    toast('تم إضافة الريسيبي (مسودة v1 — اعتمده من الكارت)', 'success');
   });
   bindIngEditor();
 });
 
 window.duplicateRecipe = async (id) => {
+  if (typeof requireDo === 'function' && !requireDo('recipe.create')) return;
   const r = STATE.recipes.recipes.find(x => x.id === id);
   if (!r) return;
   const copy = JSON.parse(JSON.stringify(r));
@@ -7902,17 +8273,21 @@ window.duplicateRecipe = async (id) => {
   copy.code = r.code + '_2';
   copy.name = r.name + ' (نسخة)';
   copy.created_at = copy.updated_at = nowISO();
+  copy.revision = 1; copy.approvalStatus = 'draft'; copy.approvedBy = ''; copy.approvedAt = '';
   STATE.recipes.recipes.push(copy);
-  await saveRecipes();
+  const _ok = await saveRecipes();
+  if (_ok === false) { STATE.recipes.recipes = STATE.recipes.recipes.filter(x => x.id !== copy.id); toast('❌ فشل نسخ الريسيبي. جرّب تاني.', 'danger'); return; }
+  await auditDiff('recipe.create', 'نسخ التركيبة ' + (r.code || '') + ' إلى ' + copy.code + ' (' + copy.name + ') إصدار v1 — مسودة', {}, copy, { code: copy.code, revision: 1, fromCode: r.code });
   renderAll();
   toast('تم نسخ الريسيبي', 'success');
 };
 
 window.deleteRecipe = async (id) => {
-  if (typeof requireDo === 'function' && !requireDo('recipe.edit')) return;
+  if (typeof requireDo === 'function' && !requireDo('recipe.delete')) return;
   const r = STATE.recipes.recipes.find(x => x.id === id);
   if (!r) return;
-  if (!confirm(`تأكيد حذف الريسيبي "${r.name}"؟`)) return;
+  if (!confirm(`تأكيد حذف الريسيبي "${r.name}" (${r.code || ''} إصدار v${Number(r.revision) || 1})؟`)) return;
+  const _beforeDel = _deepCloneCfp(r);
   STATE.recipes.recipes = STATE.recipes.recipes.filter(x => x.id !== id);
   if (STATE.currentRecipeId === id) {
     STATE.currentRecipeId = null;
@@ -7920,6 +8295,7 @@ window.deleteRecipe = async (id) => {
     $('#recDetail').innerHTML = `<div class="welcome"><div class="big-logo">🍫</div><h2>اختار ريسيبي</h2></div>`;
   }
   await saveRecipes();
+  await auditDiff('recipe.delete', 'حذف التركيبة ' + (_beforeDel.code || '') + ' (' + (_beforeDel.name || '') + ') إصدار v' + (Number(_beforeDel.revision) || 1), _beforeDel, {}, { code: _beforeDel.code });
   renderAll();
   toast('تم الحذف', 'success');
 };
@@ -8088,6 +8464,7 @@ document.addEventListener('input', (e) => {
 });
 
 $('#newOrderBtn').addEventListener('click', () => {
+  if (typeof requireDo === 'function' && !requireDo('order.create')) return;
   if (!STATE.recipes.recipes.length) { toast('أضف ريسيبي الأول', 'warning'); return; }
   openModal('أمر إنتاج جديد', orderFormHTML(), async () => {
     const rid = $('#fRecipe').value;
@@ -8103,7 +8480,9 @@ $('#newOrderBtn').addEventListener('click', () => {
     if (!confirmOrderStock(o)) return false;
     STATE.orders.orders.push(o);
     STATE.orders.next_number = (STATE.orders.next_number || 1) + 1;
-    await saveOrders();
+    const _okO = await saveOrders();
+    if (_okO === false) { STATE.orders.orders = STATE.orders.orders.filter(x => x.id !== o.id); STATE.orders.next_number = Math.max(1, (STATE.orders.next_number || 2) - 1); toast('❌ فشل حفظ أمر الإنتاج. جرّب تاني.', 'danger'); return false; }
+    await auditDiff('order.create', 'إنشاء أمر إنتاج #' + o.number + ' (' + (o.code || '') + ') كمية ' + o.quantity + ' ' + (o.unit || ''), {}, o, { number: o.number, code: o.code });
     renderAll();
     toast('تم إضافة أمر الإنتاج', 'success');
   });
@@ -8111,6 +8490,7 @@ $('#newOrderBtn').addEventListener('click', () => {
 });
 
 window.newOrderFor = (rid) => {
+  if (typeof requireDo === 'function' && !requireDo('order.create')) return;
   if (!STATE.recipes.recipes.length) return;
   openModal('أمر إنتاج جديد', orderFormHTML(null, rid), async () => {
     const r = STATE.recipes.recipes.find(x => x.id === $('#fRecipe').value);
@@ -8135,15 +8515,20 @@ window.newOrderFor = (rid) => {
 };
 
 window.editOrder = (id) => {
+  if (typeof requireDo === 'function' && !requireDo('order.edit')) return;
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return;
   openModal(`تعديل أمر إنتاج #${o.number}`, orderFormHTML(o), async () => {
+    if (typeof requireDo === 'function' && !requireDo('order.edit')) return false;
     const r = STATE.recipes.recipes.find(x => x.id === $('#fRecipe').value);
     if (!r) return false;
+    const before = _deepCloneCfp(o);
     const draft = Object.assign({}, o, readOrderForm(r));
     if (!confirmOrderStock(draft)) return false;
     Object.assign(o, readOrderForm(r), { updated_at: nowISO() });
-    await saveOrders();
+    const _okEO = await saveOrders();
+    if (_okEO === false) { Object.keys(o).forEach(k => { delete o[k]; }); Object.assign(o, before); toast('❌ فشل حفظ تعديل الأمر — لم يتغير شيء. جرّب تاني.', 'danger'); return false; }
+    await auditDiff('order.edit', 'تعديل أمر إنتاج #' + o.number + ' (' + (o.code || '') + ')', before, o, { number: o.number, code: o.code });
     renderAll();
     toast('تم حفظ التعديلات', 'success');
   });
@@ -8155,10 +8540,12 @@ window.setOrderStatus = async (id, status) => {
   const o = STATE.orders.orders.find(x => x.id === id);
   if (!o) return;
   const prev = o.status;
+  const _beforeSt = _deepCloneCfp(o);
   o.status = status;
   o.updated_at = nowISO();
   await saveOrders();
-  if (typeof auditLog === 'function') await auditLog('order.status', 'أمر #' + o.number + ': ' + prev + ' ← ' + status);
+  if (typeof auditDiff === 'function') await auditDiff('order.status', 'أمر #' + o.number + ': ' + prev + ' ← ' + status, _beforeSt, o, { number: o.number });
+  else if (typeof auditLog === 'function') await auditLog('order.status', 'أمر #' + o.number + ': ' + prev + ' ← ' + status);
   renderAll();
   toast(`تم تحديث الحالة: ${status}`, 'success');
   if (status === 'منجز' && prev !== 'منجز' && !o.execution_batch_id) {
@@ -8170,9 +8557,11 @@ window.deleteOrder = async (id) => {
   if (typeof requireDo === 'function' && !requireDo('order.edit')) return;
   const o = (STATE.orders.orders || []).find(x => x.id === id);
   if (!confirm('تأكيد حذف الأمر' + (o ? ' #' + o.number : '') + '؟')) return;
+  const _beforeOD = o ? _deepCloneCfp(o) : {};
   STATE.orders.orders = STATE.orders.orders.filter(x => x.id !== id);
   await saveOrders();
-  if (typeof auditLog === 'function') await auditLog('order.delete', 'حذف أمر #' + (o ? o.number : id));
+  if (typeof auditDiff === 'function') await auditDiff('order.delete', 'حذف أمر #' + (o ? o.number : id) + ' (' + ((_beforeOD || {}).code || '') + ')', _beforeOD, {}, { number: (o ? o.number : null) });
+  else if (typeof auditLog === 'function') await auditLog('order.delete', 'حذف أمر #' + (o ? o.number : id));
   renderAll();
   toast('تم الحذف', 'success');
 };
@@ -10434,6 +10823,7 @@ async function exportStocktakeExcel() {
 }
 
 (async function init() {
+  try { if (typeof showDeviceLock === 'function') showDeviceLock({}); } catch (e) {}
   // Server/internet mode: data is stored on the server (protected by PIN). No local folder picker needed.
   if (typeof SERVER_MODE !== 'undefined' && SERVER_MODE) {
     try {
@@ -10449,6 +10839,7 @@ async function exportStocktakeExcel() {
       $('#connectPrompt h2').textContent = 'تعذر تحميل البيانات';
       $('#connectPrompt p').textContent = 'حدث خطأ أثناء الاتصال بالسيرفر. أعد تحميل الصفحة.';
       $('#connectBtn').style.display = 'none';
+      try { hideDeviceLock(); } catch (e) {}
     }
     return;
   }
@@ -10466,6 +10857,7 @@ async function exportStocktakeExcel() {
       $('#connectPrompt').classList.add('show');
       $('#connectPrompt h2').textContent = 'تعذر تحميل البيانات';
       $('#connectPrompt p').textContent = 'حدث خطأ. أعد تحميل الصفحة.';
+      try { hideDeviceLock(); } catch (e) {}
     }
     return;
   }
@@ -10500,7 +10892,7 @@ async function exportStocktakeExcel() {
       const cb = $('#connectChangeBtn'); if (cb) cb.style.display = 'none';
       toast('التطبيق شغال مستقل — البيانات محفوظة على الجهاز', 'success');
       return;
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); try { hideDeviceLock(); } catch (_) {} }
   }
   $('#connectPrompt').classList.add('show');
 })();
@@ -11540,7 +11932,9 @@ function renderPro() {
   const bPro = document.getElementById('bPro');
   if (bPro) { bPro.textContent = dangerAlerts || (expiredLots.length + nearLots.length); bPro.style.background = dangerAlerts ? 'var(--danger)' : ''; }
   const u = currentUser();
-  const permBtn = (action, label, onclick, cls) => '<button class="btn ' + (cls || 'ghost') + ' sm" onclick="' + onclick + '" ' + (canDo(action) ? '' : 'style="opacity:.45" title="صلاحيتك الحالية لا تسمح"') + '>' + label + '</button>';
+  const permBtn = (action, label, onclick, cls) => canDo(action)
+    ? '<button class="btn ' + (cls || 'ghost') + ' sm" onclick="' + onclick + '">' + label + '</button>'
+    : '<button class="btn ' + (cls || 'ghost') + ' sm" disabled title="صلاحيتك الحالية لا تسمح بهذا الإجراء">' + label + '</button>';
   view.innerHTML = `
     <div class="pro-card" style="margin-bottom:14px;">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
@@ -11868,7 +12262,7 @@ async function openUserManager() {
   // ترقية أي أرقام سرية قديمة (نص صريح) لتشفير SHA-256 قبل عرض الشاشة
   await migrateUserPins();
   const roleOpts = sel => ['admin', 'engineer', 'storekeeper', 'operator', 'viewer'].map(r => '<option value="' + r + '"' + (r === sel ? ' selected' : '') + '>' + esc(userRoleLabel(r)) + '</option>').join('');
-  const rowHtml = (u, i) => `<div class="row user-row" style="gap:6px;align-items:center;margin-bottom:6px;"><input class="u-name" value="${esc(u.name || '')}" placeholder="الاسم" style="flex:2;"><select class="u-role" style="flex:1;">${roleOpts(u.role)}</select><input class="u-pin" type="password" value="" autocomplete="new-password" placeholder="${u.pinHash ? 'PIN جديد (اختياري)' : 'PIN *'}" style="flex:1;" inputmode="numeric"><input class="u-id" type="hidden" value="${esc(u.id || '')}" data-hash="${esc(u.pinHash || '')}" data-default="${u.defaultPin ? '1' : ''}"><label style="flex:0 0 auto;font-size:11px;"><input class="u-active" type="checkbox" ${u.active === false ? '' : 'checked'} style="width:auto;"> نشط</label><button type="button" class="btn ghost sm" onclick="this.parentElement.remove()">🗑</button></div>`;
+  const rowHtml = (u, i) => `<div class="row user-row" style="gap:6px;align-items:center;margin-bottom:6px;"><input class="u-name" value="${esc(u.name || '')}" placeholder="الاسم" style="flex:2;"><select class="u-role" style="flex:1;">${roleOpts(u.role)}</select><input class="u-pin" type="password" value="" autocomplete="new-password" placeholder="${u.pinHash ? 'PIN جديد (اختياري)' : 'PIN *'}" style="flex:1;" inputmode="numeric"><input class="u-id" type="hidden" value="${esc(u.id || '')}" data-hash="${esc(u.pinHash || '')}" data-salt="${esc(u.pinSalt || '')}" data-default="${u.defaultPin ? '1' : ''}"><label style="flex:0 0 auto;font-size:11px;"><input class="u-active" type="checkbox" ${u.active === false ? '' : 'checked'} style="width:auto;"> نشط</label><button type="button" class="btn ghost sm" onclick="this.parentElement.remove()">🗑</button></div>`;
   const body = `<div id="userRows">${STATE.proDb.users.map(rowHtml).join('')}</div><button type="button" class="btn ghost sm" id="addUserBtn">+ إضافة مستخدم</button><div style="font-size:11.5px;color:var(--text-3);margin-top:8px;">🔐 الأرقام السرية محفوظة مشفّرة (SHA-256) — سيب الخانة فاضية لو مش عايز تغيّر رقم المستخدم. الحد الأدنى 4 أرقام.</div>`;
   openModal('👥 إدارة المستخدمين والصلاحيات', body, async () => {
     const rows = [...document.querySelectorAll('#userRows .user-row')];
@@ -11881,7 +12275,11 @@ async function openUserManager() {
       if (!name) continue;
       if (!pin && !existingHash) { toast('الرقم السري لـ ' + name + ' لازم 4 أرقام على الأقل', 'danger'); return false; }
       if (pin && pin.length < 4) { toast('الرقم السري لـ ' + name + ' لازم 4 أرقام على الأقل', 'danger'); return false; }
-      users.push({ id: idInput.value || proUid('u'), name, role: row.querySelector('.u-role').value, pinHash: pin ? await hashPin(pin) : existingHash, defaultPin: pin ? DEFAULT_PINS.includes(pin) : idInput.dataset.default === '1', active: row.querySelector('.u-active').checked });
+      if (pin && DEFAULT_PINS.includes(pin)) { toast('ممنوع الرقم الافتراضي المعروف لـ ' + name + ' — اختار رقم خاص', 'danger'); return false; }
+      const _exU = (STATE.proDb.users || []).find(x => x.id === (idInput.value || ''));
+      let _newHash = existingHash, _newSalt = idInput.dataset.salt || (_exU ? (_exU.pinSalt || '') : '');
+      if (pin) { const _sm = await makeSaltedPin(pin); _newHash = _sm.pinHash; _newSalt = _sm.salt; }
+      users.push({ id: idInput.value || proUid('u'), name, role: row.querySelector('.u-role').value, pinHash: _newHash, pinSalt: _newSalt, defaultPin: pin ? false : idInput.dataset.default === '1', webauthnIds: (_exU && _exU.webauthnIds) || [], webauthn: (_exU && _exU.webauthn) || [], active: row.querySelector('.u-active').checked });
     }
     if (!users.some(u => u.role === 'admin' && u.active)) { toast('لازم يكون فيه مدير نظام نشط واحد على الأقل', 'danger'); return false; }
     STATE.proDb.users = users;
@@ -12175,13 +12573,48 @@ function officialAddTag(ing){
   if (ing._add) return ' <span class="addtag">ملحق</span>';
   return '';
 }
-function officialHeadHTML(d, title, tag){
+function _printUserInfo(){
+  try { const u = (typeof currentUser === 'function') ? currentUser() : null; return { name: u ? u.name : '', role: u ? userRoleLabel(u.role) : '', id: u ? u.id : '' }; } catch(e){ return { name:'', role:'', id:'' }; }
+}
+function _deviceIdCfp(){
+  try { if (typeof _cloudDeviceId === 'function') return _cloudDeviceId(); } catch(e){}
+  try { return localStorage.getItem('GANACHTI_DEVICE_ID') || ''; } catch(e){ return ''; }
+}
+// سجل طباعة: كل بناء مستند رسمي = إصدار ورقي واحد مربوط بالمستخدم الحالي (WP-6 O-06)
+function registerOfficialPrint(d, types){
+  if (!d || !d.o) return null;
+  const o = d.o;
+  if (!Array.isArray(o._printLog)) o._printLog = [];
+  const ui = _printUserInfo();
+  const entry = { at: nowISO(), by: ui.name, userId: ui.id, role: ui.role, deviceId: _deviceIdCfp(), types: (types || []).slice() };
+  o._printLog.push(entry);
+  if (o._printLog.length > 80) o._printLog = o._printLog.slice(-80);
+  const counts = {};
+  (types || []).forEach(t => { counts[t] = o._printLog.filter(e => e && Array.isArray(e.types) && e.types.includes(t)).length; });
+  STATE._currentPrint = { orderNumber: o.number, entry: entry, counts: counts };
+  try {
+    if (STATE._printLogTimer) clearTimeout(STATE._printLogTimer);
+    STATE._printLogTimer = setTimeout(() => { try { saveOrders().catch(() => {}); } catch(e){} }, 700);
+  } catch(e){}
+  try {
+    if (typeof auditLog === 'function') auditLog('print.issue', 'إصدار ورقي: أمر #' + o.number + ' (' + (types || []).join('+') + ') بواسطة ' + (ui.name || '—') + ' — الطبعات: ' + JSON.stringify(counts), { number: o.number, types: (types || []), counts: counts, deviceId: entry.deviceId }).catch(() => {});
+  } catch(e){}
+  return entry;
+}
+function printCopyInfo(kindKey){
+  const cp = STATE._currentPrint;
+  if (!cp || !cp.counts || !kindKey) return null;
+  const n = cp.counts[kindKey] || 1;
+  return { n: n, label: n > 1 ? ('نسخة — طبعة ' + n) : 'أصل — طبعة 1' };
+}
+function officialHeadHTML(d, title, tag, kindKey){
   const o = d.o, r = d.r;
   return '<div class="doc-head"><div class="logo"><img src="logo.svg" alt=""></div>'
     + '<div class="dh-txt"><div class="co">شركة جاناشتي بلس لتصنيع الشوكولاتة والسبريد</div>'
     + '<h1>' + esc(title) + ' — ' + esc(r.name) + '</h1>'
-    + '<div class="sub">كود التركيبة: <b>' + esc(r.code || o.code || '—') + '</b> • النوع: ' + esc(r.type || '—') + ' • الفئة: ' + esc(r.category || '—') + '</div>'
+    + '<div class="sub">كود التركيبة: <b>' + esc(r.code || o.code || '—') + '</b> • النوع: ' + esc(r.type || '—') + ' • الفئة: ' + esc(r.category || '—') + ' • إصدار التركيبة: <b>v' + esc((typeof recipeRevisionInfo === 'function' ? recipeRevisionInfo(r).revision : (Number(r.revision) || 1))) + '</b> (' + esc((typeof recipeRevisionInfo === 'function' && recipeRevisionInfo(r).approvalStatus === 'draft') ? 'مسودة' : 'معتمدة') + (typeof recipeRevisionInfo === 'function' && recipeRevisionInfo(r).approvedBy ? ' — ' + esc(recipeRevisionInfo(r).approvedBy) : '') + ')</div>'
     + '<div class="tags-row"><span class="tag">' + esc(tag) + '</span>'
+    + (() => { const _ci = (typeof printCopyInfo === 'function') ? printCopyInfo(kindKey) : null; return _ci ? '<span class="tag' + (_ci.n > 1 ? ' warn' : '') + '">🖨️ ' + esc(_ci.label) + '</span>' : ''; })()
     + (d.hasConcheMods ? '<span class="tag warn">⚗️ تعديل فعلي بالكونش</span>' : '')
     + '</div></div>'
     + '<div class="obox"><div class="olab">رقم الأمر</div><div class="onum">#' + esc(o.number) + '</div><div class="odate">' + esc(o.date || '—') + '</div></div></div>';
@@ -12200,7 +12633,13 @@ function officialMetaStd(d){
   ]);
 }
 function officialFootline(d, kindLabel){
-  return '<div class="footline">Ganachti Plus ERP • أمر #' + esc(d.o.number) + ' • ' + esc(d.r.code || d.o.code || '') + ' • ' + esc(kindLabel) + ' • طُبع في: ' + esc(new Date().toLocaleString('ar-EG-u-nu-latn')) + '</div>';
+  const _kindKey = /مهندس/.test(kindLabel || '') ? 'eng' : (/عامل/.test(kindLabel || '') ? 'worker' : 'voucher');
+  const _ci = (typeof printCopyInfo === 'function') ? printCopyInfo(_kindKey) : null;
+  const _ui = (typeof _printUserInfo === 'function') ? _printUserInfo() : { name: '', role: '' };
+  const _dev = (typeof _deviceIdCfp === 'function') ? _deviceIdCfp() : '';
+  const _ri = (typeof recipeRevisionInfo === 'function') ? recipeRevisionInfo(d.r) : { revision: 1, approvalStatus: 'approved' };
+  return '<div class="footline">Ganachti Plus ERP • أمر #' + esc(d.o.number) + ' • ' + esc(d.r.code || d.o.code || '') + ' • ' + esc(kindLabel) + ' • طُبع في: ' + esc(new Date().toLocaleString('ar-EG-u-nu-latn')) + (_ci ? ' • ' + esc(_ci.label) : '')
+    + '<br>✍️ توقيع إلكتروني: ' + esc(_ui.name || '—') + (_ui.role ? ' (' + esc(_ui.role) + ')' : '') + ' • الجهاز: ' + esc(_dev || '—') + ' • إصدار التركيبة v' + esc(_ri.revision) + ' (' + esc(_ri.approvalStatus === 'draft' ? 'مسودة' : 'معتمدة') + ')</div>';
 }
 function officialSigs(items){
   return '<div class="sigs">' + items.map(it =>
@@ -12255,7 +12694,7 @@ function officialEngineerPage(d){
   const team = [['المسؤول', o.operator], ['الصانع', o.prod_maker], ['الوزّان', o.prod_weigher], ['الصبّ', o.prod_pourer], ['الجودة', o.qa_operator]]
     .filter(x => (x[1] || '').trim()).map(x => '<span>' + esc(x[0]) + ': ' + esc(x[1]) + '</span>').join('');
   const fit =
-    officialHeadHTML(d, 'أمر إنتاج رسمي', '🛠 نسخة المهندس')
+    officialHeadHTML(d, 'أمر إنتاج رسمي', '🛠 نسخة المهندس', 'eng')
     + officialMetaStd(d)
     + '<table><thead><tr><th style="width:4%">#</th><th style="width:23%">المكوّن</th><th style="width:18%">مرحلة الإضافة</th>'
     + '<th style="width:9%">النسبة</th><th style="width:13%">القياسي (ثابت)</th><th style="width:27%">الموضوع فعليًا في الكونش</th><th style="width:6%">تم</th></tr></thead><tbody>'
@@ -12285,7 +12724,7 @@ function officialWorkerPage(d){
     }).join('')
     + '</div></div>').join('');
   const fit =
-    officialHeadHTML(d, 'كارت تشغيل', '👷 نسخة العامل — بالمراحل')
+    officialHeadHTML(d, 'كارت تشغيل', '👷 نسخة العامل — بالمراحل', 'worker')
     + officialMetaStd(d)
     + (d.hasConcheMods ? officialKonshBox(d) : '')
     + steps
@@ -12322,7 +12761,7 @@ function officialVoucherPage(d){
   const totalRow = '<tr class="total"><td></td><td>إجمالي بنود الصرف (' + seq + ' صنف)</td><td class="tc">' + esc(d.unit) + '</td>'
     + '<td class="amt">' + fmt(d.totalQty, 3) + '</td><td></td><td></td><td></td></tr>';
   const fit =
-    officialHeadHTML(d, 'إذن صرف خامات', '🧾 إذن صرف رسمي SR-' + (o.number ?? '—'))
+    officialHeadHTML(d, 'إذن صرف خامات', '🧾 إذن صرف رسمي SR-' + (o.number ?? '—'), 'voucher')
     + officialMetaHTML(d, [
         ['رقم إذن الصرف', 'SR-' + (o.number ?? '—')], ['تاريخ الإذن', (o.date || '—') + (dayName ? ' — ' + dayName : '')],
         ['الإدارة الطالبة', 'الإنتاج'], ['المخزن الصارف', 'مخزن الخامات'],
@@ -12429,6 +12868,7 @@ const OFFICIAL_FIT_SCRIPT = "(function(){function fit(){document.querySelectorAl
 function buildOfficialOrderHTML(id, types){
   const d = officialOrderData(id);
   if (!d) return null;
+  try { registerOfficialPrint(d, types || ['eng']); } catch(e){}
   const pages = (types || ['eng']).map(t => t === 'voucher' ? officialVoucherPage(d) : (t === 'worker' ? officialWorkerPage(d) : officialEngineerPage(d))).join('');
   const base = pdfAppBaseHref();
   const kindName = (types || []).length > 1 ? 'أمر إنتاج #' + d.o.number : ((types[0] === 'voucher' ? 'إذن صرف' : types[0] === 'worker' ? 'نسخة العامل' : 'نسخة المهندس') + ' #' + d.o.number);
@@ -12767,6 +13207,7 @@ window.askStockLink = askStockLink;
 async function saveSales() { return await writeJSON('sales.json', STATE.sales); }
 async function saveDaily() { return await writeJSON('daily.json', STATE.daily); }
 async function deliverSalesOrder(idx) {
+  if (typeof requireDo === 'function' && !requireDo('sales.deliver')) return;
   const orders = (STATE.sales && STATE.sales.orders) || [];
   const o = orders[idx];
   if (!o || o.delivered) return;
@@ -12792,7 +13233,7 @@ async function deliverSalesOrder(idx) {
   o.deliveredAt = proToday();
   await saveFinished();
   await saveSales();
-  if (typeof auditLog === 'function') await auditLog('sales.deliver', 'تسليم ' + (o.client || '') + ' — خصم ' + plan.length + ' صنف من التام' + (notes.length ? ' — ملاحظات: ' + notes.join('؛ ') : ''));
+  if (typeof auditLog === 'function') await auditLog('sales.deliver', 'تسليم ' + (o.client || '') + ' — خصم ' + plan.length + ' صنف من التام' + (notes.length ? ' — ملاحظات: ' + notes.join('؛ ') : ''), { client: o.client || '', plan: plan.map(p => ({ name: p.name, qty: p.qty })), missing: missing, notes: notes });
   toast('✅ تم التسليم والخصم من المخزون التام', 'success');
   renderAll();
 }
@@ -13960,6 +14401,7 @@ function _renderInvTable(arr, type) {
       <tbody>
         ${arr.map((it, idx) => {
           const realIdx = STATE[type].items.indexOf(it);
+          const _disInv = (typeof canDo === 'function' && canDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) ? '' : 'disabled title="صلاحيتك لا تسمح"';
           let badge = '', bg = '';
           if (it.qty <= 0) { badge = '🚫 نفذت'; bg = 'background:var(--danger);color:white;'; }
           else if (it.qty <= it.min * 0.5) { badge = '🔴 حرجة'; bg = 'background:#DC2626;color:white;'; }
@@ -13974,10 +14416,10 @@ function _renderInvTable(arr, type) {
             <td style="padding:9px;text-align:center;"><span style="padding:3px 9px;border-radius:10px;font-size:11px;font-weight:bold;${bg}">${badge}</span></td>
             <td style="padding:9px;font-size:11px;color:var(--text-3);max-width:200px;">${_esc(it.note||'')||'—'}</td>
             <td style="padding:9px;text-align:center;white-space:nowrap;">
-              <button class="btn ghost sm" onclick="quickInvTx('${type}',${realIdx},'add')" title="إضافة" style="color:var(--success);font-size:11px;padding:3px 8px;">➕</button>
-              <button class="btn ghost sm" onclick="quickInvTx('${type}',${realIdx},'sub')" title="سحب" style="color:var(--warning);font-size:11px;padding:3px 8px;">➖</button>
-              <button class="btn ghost sm" onclick="editInvItem('${type}',${realIdx})" title="تعديل" style="color:var(--info);font-size:11px;padding:3px 8px;">✏️</button>
-              <button class="btn ghost sm" onclick="deleteInvItem('${type}',${realIdx})" title="حذف" style="color:var(--danger);font-size:11px;padding:3px 8px;">🗑️</button>
+              <button class="btn ghost sm" onclick="quickInvTx('${type}',${realIdx},'add')" title="إضافة" style="color:var(--success);font-size:11px;padding:3px 8px;" ${_disInv}>➕</button>
+              <button class="btn ghost sm" onclick="quickInvTx('${type}',${realIdx},'sub')" title="سحب" style="color:var(--warning);font-size:11px;padding:3px 8px;" ${_disInv}>➖</button>
+              <button class="btn ghost sm" onclick="editInvItem('${type}',${realIdx})" title="تعديل" style="color:var(--info);font-size:11px;padding:3px 8px;" ${_disInv}>✏️</button>
+              <button class="btn ghost sm" onclick="deleteInvItem('${type}',${realIdx})" title="حذف" style="color:var(--danger);font-size:11px;padding:3px 8px;" ${_disInv}>🗑️</button>
             </td>
           </tr>`;
         }).join('')}
@@ -13987,6 +14429,7 @@ function _renderInvTable(arr, type) {
 }
 
 async function quickInvTx(type, idx, op) {
+  if (typeof requireDo === 'function' && !requireDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) return;
   const item = STATE[type].items[idx];
   const amount = parseFloat(prompt(`${op === 'add' ? 'إضافة' : 'سحب'} كمية من "${item.name}" (${item.unit}):`));
   if (!amount || amount <= 0) return;
@@ -13997,10 +14440,12 @@ async function quickInvTx(type, idx, op) {
   STATE[type].transactions.push({ id:_uid('tx'), item: item.name, type: op, amount, ref, date: _todayStr(), createdAt: new Date().toISOString() });
   if (type === 'packaging') { await savePackaging(); renderPackaging(); }
   else { await saveCleaning(); renderCleaning(); }
+  try { await auditLog('inv.tx.' + type, (op === 'add' ? 'إضافة' : 'سحب') + ' ' + amount + ' ' + (item.unit || '') + ' من ' + item.name + (ref ? ' — ' + ref : ''), { store: type, item: item.name, op: op, amount: amount, ref: ref }); } catch (e) {}
   toast(`✅ ${op === 'add' ? 'تم الإضافة' : 'تم السحب'}: ${item.name} ${amount} ${item.unit}`, 'success');
 }
 
 function openInvItemModal(type) {
+  if (typeof requireDo === 'function' && !requireDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) return;
   const cats = type === 'packaging'
     ? [['برطمان','🫙 برطمان'],['استيكر','📜 استيكر'],['كرتونة','📦 كرتونة'],['طبة','🔘 طبة'],['other','📦 أخرى']]
     : [['cleaner','🧽 مادة تنظيف'],['ppe','🦺 مهمات وقاية']];
@@ -14052,16 +14497,19 @@ function openInvItemModal(type) {
       note: document.getElementById('invItNote').value.trim(),
     };
     if (!STATE[type].items) STATE[type].items = [];
+    const _beforeItem = editIdx !== '' ? _deepCloneCfp(STATE[type].items[parseInt(editIdx)] || {}) : {};
     if (editIdx !== '') STATE[type].items[parseInt(editIdx)] = item;
     else STATE[type].items.push(item);
     if (type === 'packaging') { await savePackaging(); renderPackaging(); }
     else { await saveCleaning(); renderCleaning(); }
+    try { await auditDiff('inv.item.' + type, (editIdx !== '' ? 'تعديل صنف' : 'إضافة صنف') + ' ' + item.name + ' في ' + type, _beforeItem, item, { store: type }); } catch (e) {}
     toast('✅ تم الحفظ', 'success');
     return true;
   });
 }
 
 function editInvItem(type, idx) {
+  if (typeof requireDo === 'function' && !requireDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) return;
   const it = STATE[type].items[idx];
   openInvItemModal(type);
   setTimeout(() => {
@@ -14076,15 +14524,19 @@ function editInvItem(type, idx) {
 }
 
 async function deleteInvItem(type, idx) {
+  if (typeof requireDo === 'function' && !requireDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) return;
   const it = STATE[type].items[idx];
   if (!confirm(`حذف "${it.name}" من المخزون؟`)) return;
+  const _beforeDelInv = _deepCloneCfp(it);
   STATE[type].items.splice(idx, 1);
   if (type === 'packaging') { await savePackaging(); renderPackaging(); }
   else { await saveCleaning(); renderCleaning(); }
+  try { await auditDiff('inv.item.' + type, 'حذف صنف ' + it.name + ' من ' + type, _beforeDelInv, {}, { store: type }); } catch (e) {}
   toast('تم الحذف', 'success');
 }
 
 function openInvTxModal(type, op) {
+  if (typeof requireDo === 'function' && !requireDo(type === 'packaging' ? 'packaging.edit' : 'cleaning.edit')) return;
   const items = STATE[type].items || [];
   if (!items.length) { toast('لا يوجد أصناف. أضف أصناف الأول.', 'warning'); return; }
   const bodyHtml = `
@@ -14124,6 +14576,7 @@ function openInvTxModal(type, op) {
     });
     if (type === 'packaging') { await savePackaging(); renderPackaging(); }
     else { await saveCleaning(); renderCleaning(); }
+    try { await auditLog('inv.tx.' + type, (op === 'add' ? 'إضافة' : 'سحب') + ' ' + qty + ' ' + (item.unit || '') + ' من ' + item.name + (document.getElementById('txRef') && document.getElementById('txRef').value.trim() ? ' — ' + document.getElementById('txRef').value.trim() : ''), { store: type, item: item.name, op: op, amount: qty }); } catch (e) {}
     toast('✅ تم', 'success');
     return true;
   });
@@ -14340,9 +14793,11 @@ function recipe_jarSize_default(r) {
 }
 
 async function saveJarOverride(recipeId, valueStr) {
+  if (typeof requireDo === 'function' && !requireDo('jar.override')) return;
   const value = parseInt(valueStr) || 0;
   const r = STATE.recipes.recipes.find(x => x.id === recipeId);
   if (!r) { toast('الوصفة غير موجودة', 'danger'); return; }
+  const _beforeJar = _deepCloneCfp(r);
   if (value === 0) {
     delete r.jarSize;
     toast('✅ تم إزالة التعديل اليدوي - سيتم استخدام القاعدة التلقائية', 'success');
@@ -14351,7 +14806,9 @@ async function saveJarOverride(recipeId, valueStr) {
     toast(`✅ تم حفظ حجم البرطمان: ${value}g`, 'success');
   }
   r.updated_at = new Date().toISOString();
+  bumpRecipeRevision(r);
   await saveRecipes();
+  try { await auditDiff('recipe.jarOverride', 'تعديل حجم برطمان التركيبة ' + (r.code || '') + ' — إصدار جديد v' + r.revision, _beforeJar, r, { code: r.code, revision: r.revision }); } catch (e) {}
   // إعادة فتح النافذة بقيم محدثة
   const o = STATE.orders.orders.find(x => x.recipe_id === recipeId);
   closeModal();
@@ -14723,7 +15180,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-29a';
+  const APP_BUILD = '2026-12-30a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -14740,7 +15197,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-29a — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-30a — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
