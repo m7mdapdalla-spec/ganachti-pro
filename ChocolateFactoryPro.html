@@ -3374,6 +3374,7 @@ const DEFAULT_INVENTORY = {
     { name: 'بن خام', initial: 4.5, unit: 'كجم' },
     { name: 'جوز هند', initial: 162, unit: 'كجم' },
     { name: 'بديل (بديل زبدة كاكاو)', initial: 133, unit: 'كجم' },
+    { name: 'زبدة كاكاو', initial: 0, unit: 'كجم', price: 0, note: 'زبدة كاكاو حقيقية — خامة مستقلة عن البديل (WP-3 S-09)' },
     { name: 'كرتونة زبده بديل طبيعي', initial: 23, unit: 'كجم' },
     { name: 'زيت اسبريد', initial: 60, unit: 'كجم' },
     { name: 'سيليكه', initial: 34, unit: 'كجم' },
@@ -3430,6 +3431,7 @@ const MATERIAL_ALIASES = {
   'زبده كاكاو بديل': 'بديل (بديل زبدة كاكاو)',
   'زبدة كاكاو بديل': 'بديل (بديل زبدة كاكاو)',
   'بديل (بديل زبدة كاكاو)': 'بديل (بديل زبدة كاكاو)',
+  'زبدة كاكاو': 'زبدة كاكاو',
   'زبدة كاكاو مكافئ': 'زبده كاكاو مكافى',
   'زبده كاكاو مكافى': 'زبده كاكاو مكافى',
   'مكافئ': 'زبده كاكاو مكافى',
@@ -3451,6 +3453,7 @@ const MATERIAL_ALIASES = {
   'ايرثيرتول': 'ايرثيرتول',
   'اريثيرتول': 'ايرثيرتول',
   'سكر اريثيتول': 'ايرثيرتول',
+  'سكر اريثريتول': 'ايرثيرتول',
   'بولي ديكستروز': 'بولي (بولي ديكستروز)',
   'سكر بولى ديكستروز': 'بولي (بولي ديكستروز)',
   'بولى ديكستروز': 'بولي (بولي ديكستروز)',
@@ -3479,6 +3482,8 @@ const MATERIAL_ALIASES = {
   'قهوه بيور او مستخلصات': 'بن خام',
   // مكسرات وحبوب
   'بندق مطحون': 'بندق',
+  'مجروش بندق': 'بندق',
+  'زبدة بديل': 'بديل (بديل زبدة كاكاو)',
   'بندق مجروش': 'بندق',
   'بندق': 'بندق',
   'لوز مطحون': 'لوز',
@@ -3501,6 +3506,8 @@ const MATERIAL_ALIASES = {
   'نوى بلح': 'نوا بلح',
   // إضافات
   'قرفه': 'قرفه',
+  'قرفة مطحونة': 'قرفه',
+  'جنزبيل مطحون': 'جنزبيل',
   'قرفة': 'قرفه',
   'جنزبيل': 'جنزبيل',
   'سيليكا': 'سيليكه',
@@ -3513,6 +3520,7 @@ const MATERIAL_ALIASES = {
   'ليثيثين دوار شمس بودر': 'ليثيثين دوار شمس بودر',
   'لسسين دوار شمس': 'ليثيسين دوار الشمس',
   'ليثيسين صويا': 'ليثيسين صويا',
+  'ليثيسين الصويا': 'ليثيسين صويا',
   'ليثيثين صويا': 'ليثيسين صويا',
   'هيمونة': 'هيمونه',
   'هيمونه': 'هيمونه',
@@ -3520,6 +3528,7 @@ const MATERIAL_ALIASES = {
   'سكرالوز': 'مستخلص سكرالوز',
   'مستخلص سكرالوز': 'مستخلص سكرالوز',
   'ستيفيا بيور': 'ستيفيا بيور',
+  'سكرالوز / منشّط': 'مستخلص سكرالوز',
   'مستخلص سيفيا': 'مستخلص سيبقا',
   'مستخلص سيبقا': 'مستخلص سيبقا',
   'فراولة': 'فراولة',
@@ -3569,18 +3578,163 @@ const MATERIAL_ALIASES = {
 
 // تطبيع اسم المكوّن → اسم خامة من المخزون
 function normalizeMaterialName(ingName) {
+  // WP-3: مطابقة دقيقة فقط — ربط مستخدم صريح، ثم alias تام، ثم اسم جرد تام (بعد إزالة الأقواس)، وإلا غير مربوطة. ممنوع التخمين الجزئي.
   if (!ingName) return null;
   const s = String(ingName).trim();
+  const sn = s.replace(/\s+/g, ' ');
+  const links = (STATE.inventory && STATE.inventory.materialLinks && typeof STATE.inventory.materialLinks === 'object') ? STATE.inventory.materialLinks : {};
+  const fromLink = (key) => {
+    const lk = links[key];
+    if (!lk) return undefined;
+    if (lk.notStocked) return null;
+    if (lk.target) return lk.target;
+    return undefined;
+  };
+  let v = fromLink(s);
+  if (v !== undefined) return v;
+  v = fromLink(sn);
+  if (v !== undefined) return v;
   if (MATERIAL_ALIASES[s]) return MATERIAL_ALIASES[s];
-  const cleaned = s.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  if (MATERIAL_ALIASES[sn]) return MATERIAL_ALIASES[sn];
+  const cleaned = s.replace(/\s*\([^)]*\)\s*/g, '').trim().replace(/\s+/g, ' ');
+  v = fromLink(cleaned);
+  if (v !== undefined) return v;
   if (MATERIAL_ALIASES[cleaned]) return MATERIAL_ALIASES[cleaned];
-  // بحث بالكلمات المفتاحية - اطول كلمة أولاً لتفادي مطابقة جزئية خاطئة
-  const sortedKeys = Object.keys(MATERIAL_ALIASES).sort((a, b) => b.length - a.length);
-  for (const key of sortedKeys) {
-    if (s.includes(key)) return MATERIAL_ALIASES[key];
-  }
+  const invNames = (typeof inventoryMaterialNames === 'function') ? inventoryMaterialNames() : [];
+  if (invNames.includes(s)) return s;
+  if (invNames.includes(sn)) return sn;
+  if (invNames.includes(cleaned)) return cleaned;
   return null;
 }
+function materialLinkFor(name) {
+  const links = (STATE.inventory && STATE.inventory.materialLinks && typeof STATE.inventory.materialLinks === 'object') ? STATE.inventory.materialLinks : {};
+  return links[String(name || '').trim()] || null;
+}
+function isMaterialNotStocked(name) {
+  const lk = materialLinkFor(name);
+  return !!(lk && lk.notStocked);
+}
+function resolvedMaterialStatus(name) {
+  const s = String(name || '').trim();
+  if (!s) return { status: 'unmapped', material: null };
+  const lk = materialLinkFor(s);
+  if (lk && lk.notStocked) return { status: 'not-stocked', material: null };
+  if (lk && lk.target) return { status: 'linked', material: lk.target };
+  const m = normalizeMaterialName(s);
+  if (!m) return { status: 'unmapped', material: null };
+  if (!inventoryMaterialNames().includes(m)) return { status: 'unmapped-target', material: m };
+  return { status: 'ok', material: m };
+}
+function materialLinkRowsHTML(names) {
+  const inv = inventoryMaterialNames();
+  return (names || []).map(nm => `<div class="wp3-row" style="display:grid;grid-template-columns:1fr;gap:4px;border:1px solid var(--border);border-radius:9px;padding:9px 11px;margin-bottom:8px;background:var(--bg-1);">
+    <div style="font-weight:800;font-size:13px;">${esc(nm)}</div>
+    <select class="wp3-sel" data-name="${esc(nm)}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:7px;background:var(--bg-2);color:var(--text);">
+      <option value="">— اختر خامة من المخزون —</option>
+      ${inv.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+    </select>
+    <label style="display:flex;gap:7px;align-items:center;font-size:12.5px;font-weight:700;cursor:pointer;"><input type="checkbox" class="wp3-notstocked" data-name="${esc(nm)}" style="width:auto;"> مش متخزنة في المخزون (مش هتتخصم)</label>
+  </div>`).join('');
+}
+function collectMaterialLinkChoices(root) {
+  const links = {}, missing = [];
+  root.querySelectorAll('.wp3-row').forEach(row => {
+    const sel = row.querySelector('.wp3-sel');
+    const ns = row.querySelector('.wp3-notstocked');
+    const nm = sel ? sel.dataset.name : '';
+    if (!nm) return;
+    if (ns && ns.checked) links[nm] = { notStocked: true };
+    else if (sel && sel.value) links[nm] = { target: sel.value };
+    else missing.push(nm);
+  });
+  return { links: links, missing: missing };
+}
+async function persistMaterialLinks(links) {
+  if (!STATE.inventory) STATE.inventory = JSON.parse(JSON.stringify(DEFAULT_INVENTORY));
+  if (!STATE.inventory.materialLinks || typeof STATE.inventory.materialLinks !== 'object') STATE.inventory.materialLinks = {};
+  const u = currentUser();
+  Object.keys(links).forEach(nm => {
+    STATE.inventory.materialLinks[nm] = Object.assign({}, links[nm], { by: u ? u.name : '', byId: STATE.currentUserId || '', at: nowISO() });
+  });
+  const ok = await saveInventory();
+  if (ok === false) return false;
+  for (const nm of Object.keys(links)) {
+    try { await auditLog('material.link', 'ربط الخامة «' + nm + '» ' + (links[nm].notStocked ? 'كغير متخزنة (لا تُخصم من المخزون)' : 'بخامة المخزون «' + links[nm].target + '»'), { ingredient: nm, target: links[nm].target || '', notStocked: !!links[nm].notStocked }); } catch (e) {}
+  }
+  return true;
+}
+window.persistMaterialLinks = persistMaterialLinks;
+async function saveMaterialLinksFromPanel(btn) {
+  const panel = btn && btn.closest ? btn.closest('#orderUnmappedPanel') : null;
+  if (!panel) return;
+  const got = collectMaterialLinkChoices(panel);
+  if (got.missing.length) { toast('⛔ حدد خامة أو علّم «مش متخزنة» لكل سطر: ' + got.missing.join('، '), 'danger'); return; }
+  const ok = await persistMaterialLinks(got.links);
+  if (ok === false) { toast('❌ فشل حفظ الربط', 'danger'); return; }
+  panel.remove();
+  toast('✅ اتحفظ الربط — كمّل حفظ الأمر بالضغط على حفظ تاني', 'success');
+}
+window.saveMaterialLinksFromPanel = saveMaterialLinksFromPanel;
+function orderUnmappedLines(order) {
+  const cons = calcOrderConsumption(order) || {};
+  const out = [];
+  Object.keys(cons).forEach(k => {
+    if (k.indexOf('❓ ') === 0) {
+      const nm = k.slice(2);
+      if (!isMaterialNotStocked(nm) && !out.some(x => x.name === nm)) out.push({ name: nm, qty: cons[k] });
+    }
+  });
+  return out;
+}
+function checkOrderUnmapped(order) {
+  const unmapped = orderUnmappedLines(order);
+  if (!unmapped.length) return true;
+  const mb = document.getElementById('modalBody');
+  if (mb) {
+    let panel = document.getElementById('orderUnmappedPanel');
+    if (!panel) { panel = document.createElement('div'); panel.id = 'orderUnmappedPanel'; mb.appendChild(panel); }
+    panel.innerHTML = `<div style="border:1.5px solid var(--danger);background:var(--danger-soft);border-radius:12px;padding:12px 14px;margin:12px 0;">
+      <div style="font-weight:900;color:var(--danger);font-size:13.5px;margin-bottom:4px;">⛔ خامات مش مربوطة بالمخزون — الأمر مش هيتحفظ لحد ما تتربط</div>
+      <div style="font-size:12px;color:var(--text-2);margin-bottom:10px;">اربط كل سطر بخامة من الجرد (هتتخصم منها) أو علّمه «مش متخزنة» (مش هتتخصم)، وبعدين احفظ الربط وكمّل حفظ الأمر.</div>
+      ${materialLinkRowsHTML(unmapped.map(u => u.name))}
+      <button class="btn accent sm" onclick="saveMaterialLinksFromPanel(this)">💾 حفظ الربط</button>
+    </div>`;
+    try { panel.scrollIntoView({ behavior: 'smooth' }); } catch (e) {}
+  }
+  toast('⛔ الأمر فيه خامات مش مربوطة بالمخزون (' + unmapped.map(u => u.name).join('، ') + ') — اربطها الأول من اللوحة اللي ظهرت في نموذج الأمر', 'danger');
+  return false;
+}
+window.checkOrderUnmapped = checkOrderUnmapped;
+function allUnmappedIngredientNames() {
+  const seen = new Map();
+  (STATE.recipes.recipes || []).forEach(r => {
+    let ings = [];
+    try { ings = collectAllIngredients(r); } catch (e) { ings = (r.ingredients || []).map(i => ({ name: i.name || i.n })); }
+    ings.forEach(i => {
+      const nm = String(i.name || '').trim();
+      if (!nm) return;
+      try { if (typeof resolveBaseRecipe === 'function' && resolveBaseRecipe({ name: nm }, r)) return; } catch (e) {}
+      const st = resolvedMaterialStatus(nm);
+      if ((st.status === 'unmapped' || st.status === 'unmapped-target') && !seen.has(nm)) seen.set(nm, st);
+    });
+  });
+  return [...seen.keys()];
+}
+function openMaterialQueue() {
+  if (typeof requireDo === 'function' && !requireDo('material.link')) return;
+  const names = allUnmappedIngredientNames();
+  if (!names.length) { toast('✅ كل الخامات المستخدمة في التركيبات مربوطة بالمخزون', 'success'); return; }
+  const body = `<div style="font-size:12.5px;line-height:1.9;margin-bottom:10px;">دي خامات مستخدمة في التركيبات ومش مربوطة بخامة في الجرد — أوامر فيها السطور دي مش هتتحفظ لحد ما تتربط. اربط كل سطر بخامة من الجرد أو علّمه «مش متخزنة».</div>` + materialLinkRowsHTML(names);
+  openModal('🔗 خامات مش مربوطة بالمخزون (' + names.length + ')', body, async () => {
+    const got = collectMaterialLinkChoices(document.getElementById('modalBody'));
+    if (got.missing.length) { toast('⛔ حدد لكل سطر خامة أو «مش متخزنة»: ' + got.missing.join('، '), 'danger'); return false; }
+    const ok = await persistMaterialLinks(got.links);
+    if (ok === false) { toast('❌ فشل حفظ الربط', 'danger'); return false; }
+    renderAll();
+    toast('✅ اتحفظ ربط ' + Object.keys(got.links).length + ' خامة', 'success');
+  });
+}
+window.openMaterialQueue = openMaterialQueue;
 
 
 // ============== مرونة الخامات v6 (2026-09-16) ==============
@@ -3768,9 +3922,7 @@ function calcOrderConsumption(order, _seen) {
     if (!(kg > 0)) return;
 
     // 1) فحص هل هذه الإضافية مصنوعة من ريسيبي آخر (مثل سبريد كابيتشينو 90% سبريد شوكولا بيضاء)
-    const baseRecipe = STATE.recipes.recipes.find(x =>
-      x.id !== r.id && (x.name === name || x.code === name)
-    );
+    const baseRecipe = (typeof resolveBaseRecipe === 'function') ? resolveBaseRecipe(ing, r) : STATE.recipes.recipes.find(x => x.id !== r.id && (x.name === name || x.code === name));
     if (baseRecipe) {
       const subConsumption = calcOrderConsumption(
         { recipe_id: baseRecipe.id, quantity: kg }, _seen
@@ -4384,7 +4536,7 @@ async function mirrorPayrollToFile(force) {
 function migrateBaseQtyRecipes(){
   const _rv = (STATE.recipes && STATE.recipes.schemaVersion) || 1;
   const _ov = (STATE.orders && STATE.orders.schemaVersion) || 1;
-  if (_rv >= 4 && _ov >= 4) return false;
+  if (_rv >= 5 && _ov >= 5) return false;
   let _beforeR = null, _beforeO = null;
   try {
     _beforeR = JSON.stringify(STATE.recipes || null);
@@ -4519,6 +4671,7 @@ function migrateBaseQtyRecipes(){
       localStorage.setItem('ganachti_dec2026_sync_v3_ord75', '2026-12-26T03:55:00.000Z');
     }
     try { ensureRecipeSteps(); } catch(e){}
+    try { recs.forEach(r => { try { stampBaseRecipeIds(r.ingredients || r.ings || [], r.id); } catch(e){} }); } catch(e){}
     try {
       for (const r of recs) {
         if (!Number(r.revision)) r.revision = 1;
@@ -4539,23 +4692,23 @@ function migrateBaseQtyRecipes(){
       }
     } catch(e) {}
     try {
-      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 4;
-      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 4;
+      if (STATE.recipes && typeof STATE.recipes === 'object') STATE.recipes.schemaVersion = 5;
+      if (STATE.orders && typeof STATE.orders === 'object') STATE.orders.schemaVersion = 5;
       const _pend = STATE._pendingMigrationAudits || (STATE._pendingMigrationAudits = []);
       try {
         const _bR = _beforeR ? JSON.parse(_beforeR) : null;
         const _bBy = new Map(((_bR && _bR.recipes) || []).map(x => [x.code, JSON.stringify(x)]));
         for (const r of ((STATE.recipes && STATE.recipes.recipes) || [])) {
           const b = _bBy.get(r.code);
-          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v4: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 4 } });
-          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v4: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 4 } });
+          if (!b) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v5: أُضيفت التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 5 } });
+          else if (b !== JSON.stringify(r)) _pend.push({ action: 'recipe.migration', text: 'ترحيل schema v5: تم تحديث التركيبة ' + r.code + ' (' + (r.name || '') + ')', meta: { code: r.code, schemaVersion: 5 } });
         }
         const _bO = _beforeO ? JSON.parse(_beforeO) : null;
         const _boBy = new Map(((_bO && _bO.orders) || []).map(x => [x.number, JSON.stringify(x)]));
         for (const o of ((STATE.orders && STATE.orders.orders) || [])) {
           const b = _boBy.get(o.number);
-          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v4: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 4 } });
-          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v4: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 4 } });
+          if (!b) _pend.push({ action: 'order.migration', text: 'ترحيل schema v5: أُضيف الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 5 } });
+          else if (b !== JSON.stringify(o)) _pend.push({ action: 'order.migration', text: 'ترحيل schema v5: تم تحديث الأمر #' + o.number + ' (' + (o.code || '') + ')', meta: { number: o.number, schemaVersion: 5 } });
         }
       } catch(e) {}
     } catch(e) {}
@@ -4877,7 +5030,7 @@ function currentUser() { ensureProDb(); return STATE.proDb.users.find(u => u.id 
 function userRoleLabel(role) { return { admin: 'مدير النظام', engineer: 'مهندس إنتاج', storekeeper: 'أمين مخزن', operator: 'مشرف إنتاج', viewer: 'مشاهد' }[role] || role || ''; }
 const PRO_PERMISSIONS = {
   admin: ['*'],
-  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits'],
+  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits', 'material.link'],
   storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'cleaning.edit', 'finished.dispatch', 'sales.deliver', 'order.print', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
   operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit', 'qc.record'],
   viewer: ['recipe.view', 'order.print', 'finished.view'],
@@ -7250,13 +7403,28 @@ function showRecipe(r) {
    🧪 فك الأساسات: مكوّن اسمه ريسيبي (زي "مشروب الكلاسيك")
    يتفك لخاماته الفعلية بضرب النسب — يظهر في الريسيبي وأمر الإنتاج والطباعة
 ============================================================ */
+function resolveBaseRecipe(ing, currentRecipe){
+  if(!ing||!currentRecipe) return null;
+  if(ing.baseRecipeId){
+    const byId=(STATE.recipes.recipes||[]).find(x=>x.id===ing.baseRecipeId);
+    if(byId&&byId.id!==currentRecipe.id&&(byId.ingredients||[]).length) return byId;
+  }
+  return findRecipeByExactName(ing.name||ing.n);
+}
+function stampBaseRecipeIds(ings, ownerId){
+  (ings||[]).forEach(ing=>{
+    const nm=String(ing.name||ing.n||'').trim(); if(!nm) return;
+    const sub=(STATE.recipes.recipes||[]).find(x=>x.id!==ownerId&&(((x.name||'').trim()===nm)||((x.code||'').trim()===nm))&&(x.ingredients||[]).length);
+    if(sub){ ing.baseRecipeId=sub.id; ing.baseRecipeCode=sub.code; }
+  });
+}
 function findRecipeByExactName(name){
   if(!name) return null;
   const n = String(name).trim().replace(/\s+/g,' ');
   return (STATE.recipes.recipes||[]).find(x=>((x.name||'').trim().replace(/\s+/g,' ')===n)||((x.code||'').trim()===n)) || null;
 }
 function recipeHasBase(r){
-  return ((r&&r.ingredients)||[]).some(ing=>{const s=findRecipeByExactName(ing.name);return s&&s.id!==r.id&&(s.ingredients||[]).length;});
+  return ((r&&r.ingredients)||[]).some(ing=>{const s=resolveBaseRecipe(ing,r);return s&&s.id!==r.id&&(s.ingredients||[]).length;});
 }
 
 // وضع "الأساس": كمية الأمر = وزن المكوّن الأساسي (100%) والنسب الباقية تُحسب منه، فالإجمالي = الأساس + الإضافات
@@ -7267,7 +7435,7 @@ function expandRecipeIngredients(r, depth){
   depth = depth||0;
   const out=[];
   ((r&&r.ingredients)||[]).forEach(ing=>{
-    const sub = depth<4 ? findRecipeByExactName(ing.name) : null;
+    const sub = depth<4 ? resolveBaseRecipe(ing, r) : null;
     if (sub && sub.id!==r.id && (sub.ingredients||[]).length){
       expandRecipeIngredients(sub, depth+1).forEach(e=>out.push({name:e.name, percentage:+(e.percentage*(Number(ing.percentage)||0)/100).toFixed(4), via:e.via||sub.name}));
     } else out.push({name:ing.name, percentage:Number(ing.percentage)||0, via:null});
@@ -8426,6 +8594,7 @@ window.editRecipe = (id) => {
     const data = readRecipeForm();
     if (!data) return false;
     const before = _deepCloneCfp(r);
+    try { stampBaseRecipeIds(data.ingredients || [], r.id); } catch (e) {}
     Object.assign(r, data, { updated_at: nowISO() });
     bumpRecipeRevision(r);
     const _ok = await saveRecipes();
@@ -8450,6 +8619,7 @@ $('#newRecipeBtn').addEventListener('click', () => {
     const data = readRecipeForm();
     if (!data) return false;
     const nextId = `rec_${String(STATE.recipes.recipes.length + 1).padStart(4, '0')}`;
+    try { stampBaseRecipeIds(data.ingredients || [], nextId); } catch (e) {}
     const _u = currentUser();
     const _newRec = {
       id: nextId, ...data,
@@ -8685,6 +8855,7 @@ $('#newOrderBtn').addEventListener('click', () => {
       updated_at: nowISO(),
     };
     if (!confirmOrderStock(o)) return false;
+    if (typeof checkOrderUnmapped === 'function' && !checkOrderUnmapped(o)) return false;
     STATE.orders.orders.push(o);
     STATE.orders.next_number = (STATE.orders.next_number || 1) + 1;
     const _okO = await saveOrders();
@@ -8710,6 +8881,7 @@ window.newOrderFor = (rid) => {
       updated_at: nowISO(),
     };
     if (!confirmOrderStock(o)) return false;
+    if (typeof checkOrderUnmapped === 'function' && !checkOrderUnmapped(o)) return false;
     STATE.orders.orders.push(o);
     STATE.orders.next_number = (STATE.orders.next_number || 1) + 1;
     await saveOrders();
@@ -8732,6 +8904,7 @@ window.editOrder = (id) => {
     const before = _deepCloneCfp(o);
     const draft = Object.assign({}, o, readOrderForm(r));
     if (!confirmOrderStock(draft)) return false;
+    if (typeof checkOrderUnmapped === 'function' && !checkOrderUnmapped(draft)) return false;
     Object.assign(o, readOrderForm(r), { updated_at: nowISO() });
     const _okEO = await saveOrders();
     if (_okEO === false) { Object.keys(o).forEach(k => { delete o[k]; }); Object.assign(o, before); toast('❌ فشل حفظ تعديل الأمر — لم يتغير شيء. جرّب تاني.', 'danger'); return false; }
@@ -12209,6 +12382,7 @@ function renderPro() {
       ${permBtn('backup.export', '🖨️ الوسيط PDF', 'exportWipPDF()')}
       ${permBtn('backup.export', '🖨️ المبيعات PDF', 'exportSalesPDF()')}
       ${permBtn('inventory.import', '📥 استيراد شهري (إكسيل)', 'openMonthlyImport()')}
+            ${permBtn('material.link', '🔗 خامات مش مربوطة', 'openMaterialQueue()')}
       <button class="btn accent sm" onclick="document.getElementById('autoImportFile')?.click()" title="استيراد وتحديث تلقائي بدون معاينة — سمّي الملف خامات/وسيط/تام">⚡ استيراد تلقائي</button>
       <input type="file" id="monthlyImportFile" accept=".xlsx,.xls" multiple style="display:none" onchange="handleMonthlyImport(this)">
       <input type="file" id="autoImportFile" accept=".xlsx,.xls,.json" multiple style="display:none" onchange="handleAutoImport(this)">
@@ -15762,7 +15936,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-31b';
+  const APP_BUILD = '2026-12-31c';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -15779,7 +15953,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31b — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31c — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 

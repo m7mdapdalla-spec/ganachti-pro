@@ -1,5 +1,5 @@
 // Ganachti Plus PWA service worker
-const CACHE_NAME = 'ganachti-pro-v29';
+const CACHE_NAME = 'ganachti-pro-v30';
 const CORE_URLS = [
   './',
   './index.html',
