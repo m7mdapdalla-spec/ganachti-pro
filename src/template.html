@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ganachti Pro">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/png" href="vendor/icons/icon-192.png">
+<link rel="apple-touch-icon" href="vendor/icons/apple-touch-icon.png">
+<title>Ganachti Plus — Chocolate Factory Pro</title>
+<script>
+  /* Capture install prompt early (before the heavy app scripts load) */
+  window.__cfpInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    window.__cfpInstallPrompt = e;
+    try { window.dispatchEvent(new Event('cfp-install-available')); } catch (_) {}
+  });
+  window.addEventListener('appinstalled', function () {
+    window.__cfpInstallPrompt = null;
+    try { window.dispatchEvent(new Event('cfp-app-installed')); } catch (_) {}
+  });
+</script>
+<!-- 🔌 أوفلاين 100%: الخطوط والمكتبات محلية جوه مجلد vendor (بدون إنترنت) -->
+  <link rel="preload" href="vendor/fonts.css" as="style">
+  <link rel="preconnect" href="https://www.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://accounts.google.com" crossorigin>
+  <link href="vendor/fonts.css" rel="stylesheet">
+<!-- 📊 مكتبات التصدير: PDF + Excel — محلية مع بديل أونلاين تلقائي لو الملف ناقص -->
+<!-- PDF + Excel: deferred لتسريع فتح البرنامج (بتتحمّل قبل أول استخدام) -->
+<script defer src="vendor/html2pdf.bundle.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';document.head.appendChild(s);"></script>
+<script defer src="vendor/exceljs.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';document.head.appendChild(s);"></script>
+<script defer src="vendor/xlsx.full.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
+<style>
+/*__CSS1__*/
+</style>
+<style id="mMobileCss">
+/*__CSS2__*/
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- HEADER -->
+  <header class="header">
+    <div class="brand">
+      <div class="logo" style="background:#FBF7F0;padding:4px;">
+        <img src="logo.svg" alt="Ganachti Plus" style="width:100%;height:100%;object-fit:contain;display:block;">
+      </div>
+      <div class="brand-text">
+        <h1>Ganachti Plus</h1>
+        <div class="sub" id="brandSub">نظام إدارة المصنع المتكامل</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-pill"><span class="ico">📋</span><div><div class="num" id="stRec">0</div><div class="lbl">ريسيبي</div></div></div>
+      <div class="stat-pill"><span class="ico">🏭</span><div><div class="num" id="stOrd">0</div><div class="lbl">أمر إنتاج</div></div></div>
+      <div class="stat-pill"><span class="ico">⚡</span><div><div class="num" id="stActive">0</div><div class="lbl">نشط</div></div></div>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn primary sm" id="btnPayroll" title="نظام الحضور والمرتبات" style="margin-left:6px;">🧾 الحضور والمرتبات</button>
+      <button class="btn primary sm" id="btnRecords" title="سجلات المصنع والمخازن والجودة و R&D" style="margin-left:6px;">🗂️ سجلات المصنع</button>
+      <button class="btn ghost sm" id="currentUserBtn" onclick="openSwitchUser()" title="تبديل المستخدم الحالي والصلاحيات">👤 المدير العام</button>
+      <button class="icon-btn" id="btnDeviceLock" onclick="lockDevice()" title="قفل الجهاز">🔒</button>
+      <button class="icon-btn" id="btnBackup" title="نسخة احتياطية">💾</button>
+      <button class="icon-btn" id="btnExport" title="تصدير JSON">📤</button>
+      <button class="icon-btn" id="btnReload" title="إعادة تحميل">🔄</button>
+      <button class="icon-btn" id="btnVersion" onclick="forceProgramUpdate()" title="النسخة 21e — اضغط لمسح الكاش وتحديث البرنامج" style="font-size:10px;font-weight:900;">v21f</button>
+      <button class="icon-btn" id="bellBtn" onclick="toggleNotifPanel()" title="الإشعارات والتنبيهات" style="position:relative;">🔔<span id="bellBadge" style="display:none;position:absolute;top:-5px;inset-inline-start:-5px;background:#FE2C55;color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:0 5px;min-width:17px;text-align:center;">0</span></button>
+      <button class="btn accent sm" id="btnInstallApp" onclick="installFactoryApp()" title="تثبيت البرنامج كتطبيق على الجهاز / الفون" style="display:none;margin-left:6px;">📲 تثبيت كتطبيق</button>
+      <button class="theme-toggle" id="themeToggle" title="تبديل الثيم">🎨 الثيم</button>
+    </div>
+  </header>
+
+  <!-- MOBILE INSTALL BANNER -->
+  <div id="mInstallBanner" role="region" aria-label="تثبيت التطبيق">
+    <span class="mib-ico">📲</span>
+    <span class="mib-txt">ثبّت التطبيق على شاشة الفون</span>
+    <button class="mib-btn" type="button" onclick="installFactoryApp()">تثبيت</button>
+    <button class="mib-x" type="button" aria-label="إغلاق" onclick="dismissInstallBanner()">✕</button>
+  </div>
+
+  <!-- TABS -->
+  <nav class="tabs-bar">
+    <button class="tab active" data-tab="dashboard">🏠 لوحة القيادة</button>
+    <button class="tab" data-tab="recipes">📋 الريسيبيهات <span class="badge" id="bRec">0</span></button>
+    <button class="tab" data-tab="orders">🏭 أوامر الإنتاج <span class="badge" id="bOrd">0</span></button>
+    <button class="tab" data-tab="library">📚 مكتبة الإنتاج <span class="badge" id="bLib">0</span></button>
+    <button class="tab" data-tab="inventory">📦 المخزون <span class="badge" id="bInv">0</span></button>
+    <button class="tab" data-tab="pro">🛡️ مركز الاحتراف <span class="badge" id="bPro">0</span></button>
+    <button class="tab" data-tab="payroll">💰 المرتبات والحضور</button>
+    <button class="tab" data-tab="checklists">📋 الشيك ليستات</button>
+    <button class="tab" data-tab="logbooks">📒 الكشاكيل</button>
+    <button class="tab" data-tab="additives">⚗️ الملحقات</button>
+    <button class="tab" data-tab="errors">⚠️ تتبع الأخطاء <span class="badge" id="bErr">0</span></button>
+    <button class="tab" data-tab="quality">✅ الجودة والحساسيات <span class="badge" id="bQua">0</span></button>
+    <button class="tab" data-tab="packaging">🏷️ التغليف <span class="badge" id="bPkg">0</span></button>
+    <button class="tab" data-tab="cleaning">🧼 التنظيف <span class="badge" id="bCln">0</span></button>
+  </nav>
+
+  <!-- MAIN -->
+  <main class="main">
+
+    <!-- RECIPES TAB -->
+    <section class="tab-panel active" data-panel="dashboard">
+      <div id="dashView" class="dash-wrap"></div>
+    </section>
+    <section class="tab-panel" data-panel="recipes">
+      <button class="m-recipe-back" id="mRecipeBack" type="button">← رجوع لقائمة الريسيبيهات</button>
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <div class="toolbar" style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn primary" id="newRecipeBtn" style="flex:1;min-width:120px;">+ ريسيبي جديد</button>
+            <button class="btn success sm" id="exportAllRecExcel" onclick="exportAllRecipesExcel()" title="تصدير كل الريسيبيهات (Ctrl+Shift+E)">📊 Excel</button>
+            <button class="btn accent sm" id="exportAllRecPDF" onclick="exportAllRecipesPDF()" title="كل التركيبات بالمكونات والملحقات في ملف PDF واحد">📕 PDF الكل</button>
+          </div>
+          <div class="search-box">
+            <input type="text" id="recSearch" placeholder="ابحث بالاسم أو الكود...">
+          </div>
+          <div class="filters">
+            <div class="filter-chip-group">
+              <label>النوع</label>
+              <select id="fltType">
+                <option>الكل</option>
+                <option>أساسي</option>
+                <option>إضافية</option>
+              </select>
+            </div>
+            <div class="filter-chip-group">
+              <label>الفئة</label>
+              <select id="fltCat">
+                <option>الكل</option>
+                <option>عادي</option>
+                <option>حساسية</option>
+                <option>مشروبات</option>
+                <option>حلاوة</option>
+                <option>مربى</option>
+                <option>قهوة</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="count" id="recCount">جاري التحميل...</div>
+        <div class="recipe-list" id="recList"></div>
+      </aside>
+      <div class="detail" id="recDetail">
+        <div class="welcome">
+          <div class="big-logo">🍫</div>
+          <h2>مرحباً بك</h2>
+          <p>اختار ريسيبي من القائمة الجنب لعرض التفاصيل وحاسبة الكميات الذكية.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ORDERS TAB -->
+    <section class="tab-panel" data-panel="orders">
+      <div class="orders-view">
+        <div class="kpi-row">
+          <div class="kpi-card k1">
+            <div class="lbl">إجمالي الأوامر</div>
+            <div class="val" id="kpiTotal">0</div>
+            <div class="acc">📊</div>
+          </div>
+          <div class="kpi-card k2">
+            <div class="lbl">الكمية الإجمالية</div>
+            <div class="val" id="kpiQty">0</div>
+            <div class="acc">⚖️</div>
+          </div>
+          <div class="kpi-card k3">
+            <div class="lbl">منجزة</div>
+            <div class="val" id="kpiDone">0</div>
+            <div class="acc">✅</div>
+          </div>
+          <div class="kpi-card k4">
+            <div class="lbl">قيد التنفيذ</div>
+            <div class="val" id="kpiActive">0</div>
+            <div class="acc">⚡</div>
+          </div>
+          <div class="kpi-card k1" style="border-right-color:#10B981;">
+            <div class="lbl">إجمالي البرطمانات المتوقع</div>
+            <div class="val" id="kpiJars">0</div>
+            <div class="acc">🫙</div>
+          </div>
+        </div>
+
+        <div class="orders-top">
+          <div class="search-box" style="flex:1;">
+            <input type="text" id="ordSearch" placeholder="ابحث برقم الأمر، الكود، أو الريسيبي...">
+          </div>
+          <select id="ordStatusFlt" style="min-width:160px;">
+            <option value="all">كل الحالات</option>
+            <option value="قيد التنفيذ">قيد التنفيذ</option>
+            <option value="منجز">منجز</option>
+            <option value="ملغي">ملغي</option>
+          </select>
+          <button class="btn primary" id="newOrderBtn">+ أمر إنتاج جديد</button>
+    <button class="btn secondary" id="newProcOrderBtn">+ أمر معالجه جديد</button>
+          <button class="btn success sm" onclick="exportAllOrdersExcel()" title="تصدير كل الأوامر">📊 Excel كل الأوامر</button>
+          <button class="btn accent sm" onclick="exportAllOrdersPDF()" title="تصدير كل الأوامر PDF (شامل الملحقات)">📄 PDF كل الأوامر</button>
+        </div>
+
+        <div id="ordViewChips" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+          <button class="btn ghost sm" data-ov="prod" onclick="setOrdView('prod')">🏭 أوامر الإنتاج</button>
+          <button class="btn ghost sm" data-ov="sales" onclick="setOrdView('sales')">🛒 طلبات العملاء</button>
+          <button class="btn ghost sm" data-ov="samples" onclick="setOrdView('samples')">🧪 العينات</button>
+        </div>
+        <div id="salesBlock"></div>
+        <div id="ordList"></div>
+      </div>
+    </section>
+
+    <!-- ADDITIVES TAB -->
+    <section class="tab-panel" data-panel="additives">
+      <div class="orders-view">
+        <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center;">
+          <h2 style="font-size:22px;flex:1;">⚗️ الملحقات</h2>
+          <button class="btn primary" id="newAddBtn">+ إضافة ملحق</button>
+        </div>
+        <div class="additives-list" id="addList"></div>
+      </div>
+    </section>
+
+    <!-- INVENTORY TAB -->
+    <section class="tab-panel" data-panel="inventory">
+      <div class="orders-view">
+        <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center;flex-wrap:wrap;">
+          <h2 style="font-size:22px;flex:1;">📦 مخزون الخامات</h2>
+          <div style="font-size:13px;color:var(--text-3);">
+            📅 آخر جرد: <strong id="invSnapshotDate" style="color:var(--primary);">—</strong>
+          </div>
+          <button class="btn ghost sm" id="invEditSnapshotBtn">✏️ تعديل الجرد</button>
+          <button class="btn ghost sm" onclick="openReceiptModal()" title="استلام خامة جديدة بلوت ومورد وصلاحية">📥 استلام خامة</button>
+          <button class="btn ghost sm" onclick="openAdjustmentModal()" title="تسوية أو هالك أو مرتجع مخزون">⚖️ تسوية / هالك</button>
+          <button class="btn ghost sm" onclick="openStocktakeModal()" title="عدّ المخزون فعليًا وتسجيل الفروق">🧮 جرد فعلي</button>
+          <button class="btn ghost sm" id="invFamiliesBtn">🔁 مجموعات البدائل</button>
+          <button class="btn primary sm" id="invRefreshBtn">🔄 تحديث الحساب</button>
+        </div>
+
+        <div class="inv-import-bar">
+          <div>
+            <strong style="font-size:15px;">📥 استيراد المخزون من Excel</strong>
+            <div style="font-size:12.5px;color:var(--text-3);margin-top:3px;">اختر ملف Excel فيه كل الخامات الموجودة عندك (عمود الخامة + عمود الكمية + الوحدة) وسيصبح هو الجرد الرسمي الحالي — البرنامج هيخصم منه استهلاك الأوامر الجديدة تلقائيًا.</div>
+          </div>
+          <input type="file" id="invExcelFile" accept=".xlsx,.xls,.csv" hidden>
+          <button class="btn primary sm" id="invExcelBtn">📂 اختر ملف Excel</button>
+          <button class="btn ghost sm" id="invExcelTplBtn">⬇️ تحميل قالب جرد جاهز</button>
+          <button class="btn ghost sm" id="invRestoreBtn" onclick="restorePreImportPrompt()" title="استرجاع الجرد اللي كان قبل آخر استيراد">↩️ استرجاع قبل الاستيراد</button>
+          <span id="invExcelStatus" style="font-size:12px;color:var(--text-3);"></span>
+        </div>
+
+        <div class="kpi-row" id="invKpis">
+          <div class="kpi-card k1"><div class="lbl">عدد الخامات</div><div class="val" id="invKpiMaterials">0</div><div class="acc">📦</div></div>
+          <div class="kpi-card k2"><div class="lbl">إجمالي المخزون الأولي (كجم)</div><div class="val" id="invKpiInitial">0</div><div class="acc">📥</div></div>
+          <div class="kpi-card k3"><div class="lbl">المستهلك بعد الجرد (كجم)</div><div class="val" id="invKpiConsumed">0</div><div class="acc">🔥</div></div>
+          <div class="kpi-card k4"><div class="lbl">المتاح حالياً (كجم)</div><div class="val" id="invKpiRemaining">0</div><div class="acc">✅</div></div>
+          <div class="kpi-card k2"><div class="lbl">قيمة المخزون المتاح</div><div class="val" id="invKpiValue" style="font-size:18px;">—</div><div class="acc">💰</div></div>
+        </div>
+
+        <div style="display:flex;gap:12px;margin:14px 0;align-items:center;flex-wrap:wrap;">
+          <div class="search-box" style="flex:1;min-width:240px;">
+            <input type="text" id="invSearch" placeholder="ابحث عن خامة...">
+          </div>
+          <select id="invStatusFlt" style="min-width:160px;padding:8px 12px;border-radius:8px;background:var(--bg-2);color:var(--text);border:1px solid var(--border);">
+            <option value="all">كل الخامات</option>
+            <option value="ok">المتاحة ✅</option>
+            <option value="low">منخفضة ⚠️ (أقل من 20%)</option>
+            <option value="critical">حرجة 🔴 (أقل من 5 كجم)</option>
+            <option value="negative">منتهية / سالبة 🚫</option>
+            <option value="unmapped">غير معرفة (احتاج جرد) ❓</option>
+          </select>
+        </div>
+
+        <div class="rule-box" style="background:var(--info-soft);border:1px dashed var(--info);color:var(--info);">
+          ℹ️ المخزون يُحسب تلقائياً من جرد آخر تاريخ مدخل، ويُخصم منه استهلاك كل أوامر الإنتاج بعد هذا التاريخ (مع البدائل المختارة في كل أمر + الملحقات اللي ليها خامة في الجرد زي الليثيسين والهيمونة + محلي الملحق حسب اختيار التركيبة: سكرالوز 0.1 جم/كجم أو ستيفيا بيور 2.5 جم/كجم).
+        </div>
+
+        <div id="invList"></div>
+        <div id="finBlock"></div>
+        <div id="wipBlock"></div>
+      </div>
+    </section>
+
+    <!-- PRO CENTER TAB (v8) -->
+    <section class="tab-panel" data-panel="pro">
+      <div class="orders-view">
+        <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap;">
+          <h2 style="font-size:22px;flex:1;">🛡️ مركز الاحتراف — قاعدة بيانات المصنع</h2>
+          <div class="search-box" style="min-width:220px;flex:0 1 300px;">
+            <input type="text" id="proSearch" placeholder="ابحث في اللوتات والحركات والتشغيلات والتدقيق...">
+          </div>
+        </div>
+        <input type="file" id="proRestoreFile" accept=".json" hidden>
+        <div id="proView"></div>
+      </div>
+    </section>
+
+    <!-- PRODUCTION LIBRARY TAB -->
+    <section class="tab-panel" data-panel="library">
+      <div class="orders-view">
+        <div style="display:flex;gap:12px;margin-bottom:18px;align-items:center;flex-wrap:wrap;">
+          <h2 style="font-size:22px;flex:1;">📚 مكتبة الإنتاج — حصيلة كل يوم</h2>
+          <div class="search-box" style="min-width:240px;">
+            <input type="text" id="libSearch" placeholder="ابحث في الأيام...">
+          </div>
+          <select id="libRangeFlt" style="min-width:140px;">
+            <option value="all">كل الفترات</option>
+            <option value="7">آخر 7 أيام</option>
+            <option value="30">آخر 30 يوم</option>
+            <option value="month">هذا الشهر</option>
+          </select>
+        </div>
+        <div id="libList"></div>
+      </div>
+    </section>
+
+    <!-- PAYROLL TAB -->
+    <section class="tab-panel" data-panel="payroll">
+      <div class="orders-view" style="padding:0;">
+        <div style="padding:14px 28px;background:var(--bg-1);border-bottom:1px solid var(--border);display:flex;gap:12px;align-items:center;">
+          <h2 style="font-size:18px;flex:1;color:var(--primary);">💰 نظام المرتبات والحضور — Ganachti Plus</h2>
+          <button class="btn ghost sm" id="payrollOpenWindowBtn" title="فتح في نافذة منفصلة">↗ نافذة منفصلة</button>
+          <button class="btn primary sm" id="payrollReloadBtn">🔄 تحديث</button>
+        </div>
+        <iframe id="payrollFrame" src="GanachtiPlus.html" style="width:100%;height:calc(100vh - 200px);border:0;background:white;"></iframe>
+      </div>
+    </section>
+
+    <!-- CHECKLISTS TAB -->
+    <section class="tab-panel" data-panel="checklists">
+      <div class="orders-view" style="padding:0;">
+        <div style="padding:14px 28px;background:var(--bg-1);border-bottom:1px solid var(--border);display:flex;gap:12px;align-items:center;">
+          <h2 style="font-size:18px;flex:1;color:var(--primary);">📋 شيك ليستات الجودة والإنتاج والمخازن والحرارات</h2>
+          <button class="btn ghost sm" id="checklistsOpenWindowBtn" title="فتح في نافذة منفصلة">↗ نافذة منفصلة</button>
+          <button class="btn primary sm" id="checklistsReloadBtn">🔄 تحديث</button>
+        </div>
+        <iframe id="checklistsFrame" src="شيك_ليستات_المصنع.html" style="width:100%;height:calc(100vh - 200px);border:0;background:white;"></iframe>
+      </div>
+    </section>
+
+    <!-- LOGBOOKS TAB -->
+    <section class="tab-panel" data-panel="logbooks">
+      <div class="orders-view" style="padding:0;">
+        <div style="padding:14px 28px;background:var(--bg-1);border-bottom:1px solid var(--border);display:flex;gap:12px;align-items:center;">
+          <h2 style="font-size:18px;flex:1;color:var(--primary);">📒 كشكول الإنتاج وصرف المخازن</h2>
+          <button class="btn ghost sm" id="logbooksOpenWindowBtn" title="فتح في نافذة منفصلة">↗ نافذة منفصلة</button>
+          <button class="btn primary sm" id="logbooksReloadBtn">🔄 تحديث</button>
+        </div>
+        <iframe id="logbooksFrame" src="كشكول_الإنتاج_والمخازن.html" style="width:100%;height:calc(100vh - 200px);border:0;background:white;"></iframe>
+      </div>
+    </section>
+
+    <!-- ============== ERRORS TAB ============== -->
+    <section class="tab-panel" data-panel="errors">
+      <div class="orders-view">
+        <div class="kpi-row">
+          <div class="kpi-card k1"><div class="lbl">إجمالي الأخطاء</div><div class="val" id="errKpiTotal">0</div><div class="acc">⚠️</div></div>
+          <div class="kpi-card k2"><div class="lbl">هذا الأسبوع</div><div class="val" id="errKpiWeek">0</div><div class="acc">📅</div></div>
+          <div class="kpi-card k3"><div class="lbl">جسيمة</div><div class="val" id="errKpiHigh">0</div><div class="acc">🔴</div></div>
+          <div class="kpi-card k4"><div class="lbl">أكثر عامل</div><div class="val" id="errKpiTopWorker" style="font-size:14px;">—</div><div class="acc">👤</div></div>
+        </div>
+        <div style="padding:18px 28px;">
+          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+            <button class="btn primary" onclick="openNewErrorModal()">+ تسجيل خطأ جديد</button>
+            <input type="text" id="errSearch" placeholder="🔍 بحث في السجل..." style="flex:1;min-width:200px;padding:8px 12px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);" oninput="renderErrorsList()">
+            <select id="errFltWorker" onchange="renderErrorsList()" style="padding:8px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);"><option value="">كل العمال</option></select>
+            <select id="errFltStage" onchange="renderErrorsList()" style="padding:8px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);"><option value="">كل المراحل</option></select>
+            <select id="errFltSev" onchange="renderErrorsList()" style="padding:8px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);"><option value="">كل الدرجات</option><option value="low">🟢 بسيط</option><option value="med">🟡 متوسط</option><option value="high">🔴 جسيم</option></select>
+            <button class="btn success sm" onclick="exportErrorsExcel()">📊 تصدير Excel</button>
+          </div>
+          <div id="errList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== QUALITY TAB ============== -->
+    <section class="tab-panel" data-panel="quality">
+      <div class="orders-view">
+        <div class="kpi-row">
+          <div class="kpi-card k1"><div class="lbl">شيك ليست اليوم</div><div class="val" id="quaKpiToday">—</div><div class="acc">📅</div></div>
+          <div class="kpi-card k3"><div class="lbl">متوسط الجودة</div><div class="val" id="quaKpiAvg">0%</div><div class="acc">✅</div></div>
+          <div class="kpi-card k2"><div class="lbl">سجلات الحساسيات</div><div class="val" id="quaKpiAllergens">0</div><div class="acc">⚠️</div></div>
+          <div class="kpi-card k4"><div class="lbl">آخر تنظيف شامل</div><div class="val" id="quaKpiLastClean" style="font-size:13px;">—</div><div class="acc">🧹</div></div>
+        </div>
+        <div style="padding:18px 28px;">
+          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
+            <button class="btn primary" onclick="openQualityChecklist()">📋 شيك ليست يومية</button>
+            <button class="btn" style="background:linear-gradient(135deg,#A855F7,#7E22CE);color:white;" onclick="openAllergenLog()">⚠️ تسجيل كونش حساسية</button>
+            <button class="btn ghost" onclick="renderQualityHistoryView()">📜 السجل التاريخي</button>
+          </div>
+          <div id="quaContent"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== PACKAGING TAB ============== -->
+    <section class="tab-panel" data-panel="packaging">
+      <div class="orders-view">
+        <div class="kpi-row">
+          <div class="kpi-card k1"><div class="lbl">إجمالي الأصناف</div><div class="val" id="pkgKpiTotal">0</div><div class="acc">🏷️</div></div>
+          <div class="kpi-card k2"><div class="lbl">برطمانات</div><div class="val" id="pkgKpiJars">0</div><div class="acc">🫙</div></div>
+          <div class="kpi-card k3"><div class="lbl">استيكرات</div><div class="val" id="pkgKpiStickers">0</div><div class="acc">📜</div></div>
+          <div class="kpi-card k4"><div class="lbl">تحت الحد الأدنى</div><div class="val" id="pkgKpiLow">0</div><div class="acc">⚠️</div></div>
+        </div>
+        <div style="padding:18px 28px;">
+          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+            <button class="btn primary" onclick="openInvItemModal('packaging')">+ إضافة صنف</button>
+            <button class="btn success sm" onclick="openInvTxModal('packaging','add')">➕ شراء/استلام</button>
+            <button class="btn ghost sm" onclick="openInvTxModal('packaging','sub')">➖ صرف للإنتاج</button>
+            <input type="text" id="pkgSearch" placeholder="🔍 بحث..." style="flex:1;min-width:200px;padding:8px 12px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);" oninput="renderPackaging()">
+            <select id="pkgFlt" onchange="renderPackaging()" style="padding:8px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);">
+              <option value="all">كل الفئات</option>
+              <option value="برطمان">برطمانات</option>
+              <option value="استيكر">استيكرات</option>
+              <option value="كرتونة">كراتين</option>
+              <option value="طبة">طبات/سيل</option>
+              <option value="other">أخرى</option>
+            </select>
+          </div>
+          <div id="pkgList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============== CLEANING TAB ============== -->
+    <section class="tab-panel" data-panel="cleaning">
+      <div class="orders-view">
+        <div class="kpi-row">
+          <div class="kpi-card k1"><div class="lbl">إجمالي الأصناف</div><div class="val" id="clnKpiTotal">0</div><div class="acc">🧼</div></div>
+          <div class="kpi-card k2"><div class="lbl">مهمات الوقاية</div><div class="val" id="clnKpiPPE">0</div><div class="acc">🦺</div></div>
+          <div class="kpi-card k3"><div class="lbl">مواد التنظيف</div><div class="val" id="clnKpiCleaners">0</div><div class="acc">🧽</div></div>
+          <div class="kpi-card k4"><div class="lbl">تحت الحد الأدنى</div><div class="val" id="clnKpiLow">0</div><div class="acc">⚠️</div></div>
+        </div>
+        <div style="padding:18px 28px;">
+          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+            <button class="btn primary" onclick="openInvItemModal('cleaning')">+ إضافة صنف</button>
+            <button class="btn success sm" onclick="openInvTxModal('cleaning','add')">➕ شراء/استلام</button>
+            <button class="btn ghost sm" onclick="openInvTxModal('cleaning','sub')">➖ صرف يومي</button>
+            <input type="text" id="clnSearch" placeholder="🔍 بحث..." style="flex:1;min-width:200px;padding:8px 12px;background:var(--bg-1);border:1px solid var(--border);border-radius:8px;color:var(--text);" oninput="renderCleaning()">
+          </div>
+          <div style="background:var(--info-soft);border:1px solid var(--info);padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:13px;color:var(--text-2);">
+            💡 هنا تحكم في الصابون والمعقم ومهمات الجودة. سجل كل صرف يومي عشان متاخدش بالك من الهدر إلا بعد فوات الأوان.
+          </div>
+          <div id="clnList"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- MOBILE BOTTOM NAV + ALL TOOLS SHEET -->
+<nav class="m-bottom-nav" id="mBottomNav" aria-label="تنقل سريع"></nav>
+<div class="m-sheet" id="mMoreSheet" aria-hidden="true">
+  <div class="m-sheet-backdrop" onclick="closeMoreSheet()"></div>
+  <div class="m-sheet-panel" role="dialog" aria-modal="true" aria-label="كل الأدوات">
+    <div class="m-sheet-handle"></div>
+    <div class="m-sheet-title"><span>☰ كل الأدوات</span><button type="button" aria-label="إغلاق" onclick="closeMoreSheet()">✕</button></div>
+    <div class="m-sheet-tabs" id="mSheetTabs"></div>
+    <div class="m-sheet-sec">إجراءات سريعة</div>
+    <div class="m-sheet-actions" id="mSheetActions"></div>
+  </div>
+</div>
+
+<!-- COMMAND PALETTE (Ctrl+K) - زي VS Code و Linear -->
+<div id="cmdPalette" style="display:none;position:fixed;inset:0;z-index:9997;backdrop-filter:blur(8px);background:rgba(0,0,0,0.5);align-items:flex-start;justify-content:center;padding-top:80px;">
+  <div style="width:90%;max-width:580px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,255,255,0.05);overflow:hidden;animation:cmdSlide 0.25s cubic-bezier(.34,1.56,.64,1);">
+    <div style="padding:14px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);">
+      <span style="font-size:20px;">⌘</span>
+      <input id="cmdInput" type="text" placeholder="اكتب أمر... (مثال: ريسيبي جديد، طباعة، مخزون، حساسية)"
+             style="flex:1;background:transparent;border:0;color:var(--text);font-size:15px;outline:none;font-family:inherit;">
+      <span style="font-size:11px;color:var(--muted);background:var(--bg-3);padding:3px 8px;border-radius:6px;">ESC للإغلاق</span>
+    </div>
+    <div id="cmdResults" style="max-height:400px;overflow-y:auto;padding:8px;"></div>
+    <div style="padding:8px 20px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);display:flex;justify-content:space-between;">
+      <span>↑↓ للتنقل • Enter للتنفيذ</span>
+      <span style="color:var(--primary);font-weight:700;">⚡ Command Palette</span>
+    </div>
+  </div>
+</div>
+<style>
+@keyframes cmdSlide { from { opacity: 0; transform: translateY(-20px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+#cmdPalette.show { display: flex !important; }
+.cmd-item { padding: 12px 16px; border-radius: 10px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: all 0.15s; }
+.cmd-item:hover, .cmd-item.active { background: var(--primary-soft); transform: translateX(-3px); }
+.cmd-item .icon { font-size: 20px; }
+.cmd-item .text { flex: 1; }
+.cmd-item .title { font-weight: 600; color: var(--text); font-size: 14px; }
+.cmd-item .desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.cmd-item .kbd { font-size: 10px; background: var(--bg-3); padding: 2px 6px; border-radius: 4px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+</style>
+
+<!-- FLOATING ACTION BUTTON (FAB) - مع كل الإجراءات السريعة -->
+<div class="fab-container" id="fabContainer">
+  <div class="fab-actions">
+    <button class="fab-action green" onclick="document.getElementById('newOrderBtn').click(); toggleFab();">
+      <span>🏭</span><span class="fab-tooltip">أمر إنتاج جديد</span>
+    </button>
+    <button class="fab-action blue" onclick="document.getElementById('newRecipeBtn')?.click(); toggleFab();">
+      <span>🍫</span><span class="fab-tooltip">ريسيبي جديد</span>
+    </button>
+    <button class="fab-action purple" onclick="document.querySelector('[data-tab=inventory]')?.click(); toggleFab();">
+      <span>📦</span><span class="fab-tooltip">المخزون</span>
+    </button>
+    <button class="fab-action" style="background:linear-gradient(135deg,#06B6D4,#0EA5E9);" onclick="document.getElementById('btnPayroll')?.click(); toggleFab();">
+      <span>💰</span><span class="fab-tooltip">المرتبات والحضور</span>
+    </button>
+    <button class="fab-action" style="background:linear-gradient(135deg,#F59E0B,#D97706);" onclick="exportAllRecipesExcel(); toggleFab();">
+      <span>📊</span><span class="fab-tooltip">تصدير كل الريسيبيهات Excel</span>
+    </button>
+    <button class="fab-action" style="background:linear-gradient(135deg,#EC4899,#BE185D);" onclick="exportAllOrdersExcel(); toggleFab();">
+      <span>📋</span><span class="fab-tooltip">تصدير كل الأوامر Excel</span>
+    </button>
+    <button class="fab-action" style="background:linear-gradient(135deg,#10B981,#059669);" onclick="document.getElementById('btnBackup')?.click(); toggleFab();">
+      <span>💾</span><span class="fab-tooltip">نسخة احتياطية الآن</span>
+    </button>
+    <button class="fab-action red" onclick="document.querySelector('.theme-toggle')?.click(); toggleFab();">
+      <span>🎨</span><span class="fab-tooltip">تبديل الثيم (داكن/فاتح)</span>
+    </button>
+    <button class="fab-action" style="background:linear-gradient(135deg,#6366F1,#4338CA);" onclick="openCmd(); toggleFab();">
+      <span>⌘</span><span class="fab-tooltip">Command Palette (Ctrl+K)</span>
+    </button>
+  </div>
+  <button class="fab-main" onclick="toggleFab()" aria-label="إجراء سريع">
+    <span>+</span>
+  </button>
+</div>
+
+<!-- CONNECT PROMPT -->
+<div class="connect-prompt" id="connectPrompt">
+  <div class="logo-xl">🍫</div>
+  <h2>أهلاً بك في Ganachti Plus</h2>
+  <p>عشان يشتغل التطبيق ويقرأ ويحفظ أوامر الإنتاج والريسيبيهات، اختار مجلد البيانات <strong>Factory_Data</strong> (المجلد اللي فيه ملفات البرنامج).</p>
+  <button class="btn primary" id="connectBtn" style="font-size:15px;padding:14px 28px;">📁 اختار المجلد</button>
+  <button class="btn ghost sm" id="connectChangeBtn" style="margin-top:10px;display:none;">🔄 تغيير المجلد</button>
+  <p style="font-size:12px;opacity:0.7;">البرنامج هيفتكر المجلد — المتصفح ممكن يطلب تأكيد سريع مرة واحدة في كل جلسة.</p>
+</div>
+
+<!-- DEVICE LOCK (WP-6) -->
+<div id="deviceLock" style="display:none;position:fixed;inset:0;z-index:12000;background:rgba(6,3,12,.94);align-items:center;justify-content:center;padding:16px;">
+  <div style="width:100%;max-width:400px;background:var(--bg-1);border:1.5px solid var(--border-l);border-radius:18px;padding:26px 22px;box-shadow:var(--shadow-lg);text-align:center;">
+    <div style="font-size:44px;">🔒</div>
+    <h2 style="margin:6px 0 2px;font-size:20px;">قفل الجهاز</h2>
+    <div style="font-size:12px;color:var(--text-3);margin-bottom:14px;">Ganachti Plus — لازم تدخل برقمك السري عشان تكمل</div>
+    <div id="lockMainBox">
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">المستخدم</label>
+      <select id="lockUser" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:10px;"></select>
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">الرقم السري</label>
+      <input id="lockPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="PIN" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:12px;" onkeydown="if(event.key==='Enter')unlockDevice();">
+      <div id="lockMsg" style="display:none;background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:700;margin-bottom:10px;"></div>
+      <button class="btn primary" id="lockOpenBtn" style="width:100%;padding:12px;" onclick="unlockDevice()">🔓 فتح البرنامج</button>
+      <button class="btn ghost sm" id="lockBioBtn" style="width:100%;margin-top:8px;" onclick="unlockBiometricFromLock()">👆 دخول بالبصمة</button>
+    </div>
+    <div id="lockChangeBox" style="display:none;">
+      <div style="background:var(--warning-soft);color:var(--warning);border-radius:8px;padding:9px 11px;font-size:12.5px;font-weight:700;margin-bottom:12px;">⚠️ الرقم السري الحالي رقم افتراضي — لازم تغيّره قبل ما تكمل.</div>
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">الرقم السري الجديد (4 أرقام على الأقل)</label>
+      <input id="lockNewPin" type="password" inputmode="numeric" autocomplete="new-password" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:10px;" onkeydown="if(event.key==='Enter')submitForcedPinChange();">
+      <label style="display:block;text-align:right;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:4px;">تأكيد الرقم الجديد</label>
+      <input id="lockNewPin2" type="password" inputmode="numeric" autocomplete="new-password" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-2);color:var(--text);margin-bottom:12px;" onkeydown="if(event.key==='Enter')submitForcedPinChange();">
+      <div id="lockChangeMsg" style="display:none;background:var(--danger-soft);color:var(--danger);border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:700;margin-bottom:10px;"></div>
+      <button class="btn primary" style="width:100%;padding:12px;" onclick="submitForcedPinChange()">💾 حفظ الرقم الجديد وفتح البرنامج</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">عنوان</h3>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot">
+      <button class="btn ghost" id="modalCancel">إلغاء</button>
+      <button class="btn primary" id="modalSave">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOASTS -->
+<div id="notifPanel" style="display:none;position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.55);align-items:flex-start;justify-content:center;padding-top:64px;" onclick="if(event.target===this)toggleNotifPanel(false)"><div style="background:var(--bg-1);border:1px solid var(--line);border-radius:16px;max-width:560px;width:92%;max-height:78vh;overflow:auto;padding:18px;box-shadow:var(--shadow-lg)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b style="font-size:17px;">🔔 الإشعارات والتنبيهات</b><button class="btn ghost sm" onclick="toggleNotifPanel(false)">✕ إغلاق</button></div><div id="notifBody"></div></div></div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+/*__JS_MAIN__*/
+</script>
+<script>
+/*__JS_UPDATE__*/
+</script>
+</body>
+</html>

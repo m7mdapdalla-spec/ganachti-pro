@@ -36,6 +36,7 @@
 <script defer src="vendor/exceljs.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';document.head.appendChild(s);"></script>
 <script defer src="vendor/xlsx.full.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';document.head.appendChild(s);"></script>
 <style>
+/* ===== src/css/01_main.css — الاستايلات الأساسية (كانت <style> الأولى في الهيد) ===== */
 /* ============== THEME VARIABLES ============== */
 :root[data-theme="dark"] {
   --bg-0: #0F1419;
@@ -2302,8 +2303,10 @@ header .stat-pill{display:none!important}
 #printOverlay.po-e .wk .qty{border-color:#7F1D2D!important;border-radius:6px!important;background:#FFF4EC!important}
 #printOverlay.po-e .wk .total1{border:2px dashed #7F1D2D!important;background:#FFF4EC!important;border-radius:6px!important}
 @media print{#printOverlay.po-e .eng-sheet,#printOverlay.po-e .wk.sheet{max-width:198mm!important;width:198mm!important}#printOverlay.po-d .eng-sheet{font-size:12px!important}#printOverlay.po-d .eng-sheet table.ps-tbl{table-layout:fixed!important}#printOverlay,#printOverlay *{letter-spacing:0!important;word-spacing:0!important;}}
+
 </style>
 <style id="mMobileCss">
+/* ===== src/css/02_mobile.css — استايلات الموبايل (كانت <style id="mMobileCss">) ===== */
 /* ===== MOBILE APP LAYER (v10) — واجهة موبايل حقيقية + تنقل سفلي + قائمة كل الأدوات ===== */
 .m-bottom-nav, .m-sheet, #mInstallBanner, .m-recipe-back { display: none; }
 /* desktop: production library card rows */
@@ -3211,6 +3214,7 @@ header .stat-pill{display:none!important}
 <div class="toasts" id="toasts"></div>
 
 <script>
+// ===== MODULE 01_state.js — الحالة والثوابت الأولية =====
 // ============== STATE ==============
 const STATE = {
   dirHandle: null,
@@ -3355,7 +3359,7 @@ const ALLERGEN_CHECKS = [
   'تم تنظيف الكونش بالكامل (داخلياً)','تم تنظيف الأدوات المستخدمة منفصلة','تم تجفيف الكونش والأدوات تماماً',
   'تم تغيير المريلة والجلفز قبل البدء','تأكيد المسؤول إن مفيش بقايا من كونش سابق','تم فصل منطقة العمل عن باقي المصنع',
 ];
-
+// ===== MODULE 02_inventory.js — ثوابت الجرد وجدول الأسماء المستعارة وربط الخامات الدقيق وقايمة الربط (WP-3) =====
 // ============== INVENTORY CONSTANTS ==============
 // جرد المخزن الأولي - مدخل من المستخدم بتاريخ 2026-05-17
 const DEFAULT_INVENTORY = {
@@ -3735,8 +3739,7 @@ function openMaterialQueue() {
   });
 }
 window.openMaterialQueue = openMaterialQueue;
-
-
+// ===== MODULE 03_flex_consumption.js — مرونة الخامات البديلة وحساب الاستهلاك والملحقات =====
 // ============== مرونة الخامات v6 (2026-09-16) ==============
 // مجموعات البدائل: أي خامة ممكن تتبدل بخامة من نفس المجموعة (الإعداد محفوظ في inventory.json → families)
 const DEFAULT_FAMILIES = [
@@ -4025,7 +4028,7 @@ function computeInventoryStatus(excludeOrderId) {
   materials.forEach(m => { m.remaining = m.initial + (Number(m.movementNet) || 0) - m.consumed; });
   return { snapshot_date: snapshotDate, materials, ordersCount: orders.length };
 }
-
+// ===== MODULE 04_utils_fsdaload.js — أدوات عامة والثيم ونظام الملفات والقراءة/الكتابة وترحيلات الداتا والتحميل =====
 // ============== UTILS ==============
 const $ = (sel, p=document) => p.querySelector(sel);
 const $$ = (sel, p=document) => [...p.querySelectorAll(sel)];
@@ -4872,7 +4875,7 @@ async function createBackup() {
     return false;
   }
 }
-
+// ===== MODULE 05_prodb_users.js — قاعدة المصنع الداخلية والمستخدمين وقفل الجهاز والبصمة واللوتات والاستلام وFEFO =====
 // ============================================================
 // PRO SYSTEM v8 — قاعدة بيانات المصنع الداخلية (لوتات/حركات/تشغيلات/مستخدمين/تدقيق)
 // ============================================================
@@ -5891,6 +5894,7 @@ function dispatchFinished(finishedId, data) {
 }
 
 function qcSettings() { try { ensureProDb(); } catch (e) {} const s = (STATE.proDb && STATE.proDb.settings) || {}; const tol = Math.max(0.1, Number(s.qcTolerancePct) || 5); const crit = Math.max(tol, Number(s.qcCriticalPct) || 10); return { tol, crit }; }
+// ===== MODULE 06_qc_batches.js — الجودة والقياسات والتشغيلات الفعلية والإفراج (WP-5) =====
 // ============== WP-5 الجودة الحقيقية: عائلات وحدود قياس وصلاحية ==============
 const QC_FAMILY_LABELS = { jam: 'مربى', halawa: 'حلاوة', spread: 'سبريد', choc: 'شوكولاتة', powder: 'بودر', drink: 'مشروبات', other: 'أخرى' };
 const QC_LIMIT_DEFAULTS = {
@@ -6202,7 +6206,7 @@ async function executeBatch(orderId, data) {
   renderAll();
   return batch;
 }
-
+// ===== MODULE 07_render.js — رسم الشاشات والداشبورد والمخزون ومخزون ديسمبر =====
 // ============== RENDER ==============
 function renderDashboard() {
   const el = document.getElementById('dashView');
@@ -6670,6 +6674,7 @@ function writeA4Workbook(wb, filename, opts){
   (wb.SheetNames||[]).forEach(n=>{ const ws=wb.Sheets[n]; if(ws) styleSheetA4(ws, opts); });
   XLSX.writeFile(wb, filename);
 }
+// ===== MODULE 08_excel_library.js — طبقة Excel الاحترافية ومكتبة الإنتاج وحساب البرطمانات =====
 /* ===== طبقة Excel احترافية (ExcelJS) — نفس تنسيق شيت إنتاج ديسمبر =====
    عنوان بني #2C1200 + هيدر أزرق #1F4E78 + صفوف متبادلة + إجمالي بينك + خانة الكونش الصفرا */
 const DEC_XL = { title:'2B1B14', head:'4A2E21', gold:'B88642', band:'FAF6F1', total:'F1E5D5', actual:'FEF3C7', soft:'F7EFE2', okBg:'E6F4EA', okTxt:'137333', border:'DFD5C9' };
@@ -7398,7 +7403,7 @@ function showRecipe(r) {
     });
   });
 }
-
+// ===== MODULE 09_base_expand.js — تفكيك الأساسات بالـID ورسم الأوامر =====
 /* ============================================================
    🧪 فك الأساسات: مكوّن اسمه ريسيبي (زي "مشروب الكلاسيك")
    يتفك لخاماته الفعلية بضرب النسب — يظهر في الريسيبي وأمر الإنتاج والطباعة
@@ -7702,7 +7707,7 @@ function renderAdditives() {
     list.appendChild(card);
   });
 }
-
+// ===== MODULE 10_tabs_import.js — التبويبات والبحث واستيراد المخزون وواجهة مرونة الخامات والملحقات =====
 // ============== TABS ==============
 $$('.tab').forEach(t => {
   t.addEventListener('click', () => {
@@ -8280,7 +8285,7 @@ function buildIssueVoucherHTML(o, r, logoHTML) {
 }
 
 // printVoucherOnly موحدة أسفل مع prepareA4Print('voucher')
-
+// ===== MODULE 11_recipes_orders.js — نافذة المودال ومحرر الريسيبي والأوامر (بوابات الحفظ) =====
 // ============== MODAL ==============
 const modal = $('#modalBackdrop');
 function openModal(title, bodyHtml, onSave) {
@@ -8945,7 +8950,7 @@ window.deleteOrder = async (id) => {
   renderAll();
   toast('تم الحذف', 'success');
 };
-
+// ===== MODULE 12_print_sheets.js — أوراق الطباعة الغنية وقواعد التصنيع ونسختا العامل والمهندس =====
 // ============== PROFESSIONAL PRINT SHEET ==============
 // هل الاسم مكسرات فعلاً؟ — "سكرالوز" فيها حروف "لوز" فلازم تتشال الأول عشان متتحسبش مكسرات
 function isNutName(name) {
@@ -10737,7 +10742,7 @@ window.printOrder = (id) => {
   window.__currentPrintRecipe = STATE.recipes.recipes.find(x => x.id === o.recipe_id) || r;
   window.__currentPrintOrder = o;
 };
-
+// ===== MODULE 13_print_official.js — مولّد المستندات الرسمية A4 واحدة وسجل الطباعة والتوقيع الإلكتروني =====
 // ===== ورقة A4 كاملة لكل نسخة: العامل / المهندس / إذن الصرف، كل مستند لوحده =====
 function applyFitA4(ov, mode, forPdfCanvas) {
   const pagePx = (297 - 12) / 25.4 * 96;
@@ -12819,6 +12824,7 @@ window.exportAllRecipesPDF = async function() {
 };
 
 // ===== تصدير أمر إنتاج لـ PDF (تنزيل مباشر — نسخة المهندس في صفحة A4 واحدة) =====
+// ===== MODULE 14_export.js — تصدير PDF وExcel لكل المستندات والبيانات =====
 /* ===== مولّد الطباعة الرسمي الموحّد: كل مستند ورقة A4 واحدة لوحده =====
    إذن الصرف / نسخة العامل / نسخة المهندس — نفس الناتج في الطباعة المباشرة وPDF */
 function officialStageShort(nm){
@@ -13535,6 +13541,7 @@ function openExportPrintWindow(title, subtitle, bodyHtml) {
   exportReportPDF(title, subtitle || '', bodyHtml, pdfCleanName(String(title || 'تقرير').replace(/\s+/g, '_'), 'report.pdf'));
   return true;
 }
+// ===== MODULE 15_sales_monthly.js — ربط الإنتاج بالمخزون والتسليم والاستيراد الشهري وPDFs المخزون التام =====
 // ============== ربط الإنتاج بالمخزون (تام/وسيط) + تسليم المبيعات ==============
 function packKgFromName(name) {
   const s = String(name || '');
@@ -14245,7 +14252,7 @@ document.getElementById('cmdPalette')?.addEventListener('click', (e) => {
 function showShortcuts() {
   toast('🎹 Ctrl+K=أوامر | Ctrl+Shift+E=تصدير كل الريسيبيهات Excel | N=ريسيبي | O=أمر | 1-5=تبويبات | /=بحث', 'info');
 }
-
+// ===== MODULE 16_quality_enhancement.js — الأخطاء والجودة والحساسيات والتغليف والتنظيف وحساب البرطمانات =====
 // ============================================================
 // ============== ENHANCEMENT v2 - START ==================
 // تابات: تتبع الأخطاء، الجودة والحساسيات، التغليف، التنظيف
@@ -15092,7 +15099,7 @@ function _openModal(title, bodyHtml, onSave) {
   // openModal: متاحة على مستوى السكريبت
   openModal(title, bodyHtml, onSave);
 }
-
+// ===== MODULE 17_cloud.js — المزامنة السحابية Google Drive لكل ملف (WP-7) =====
 // =========================================================
 // 🫙 JAR SIZE LOGIC - حساب أحجام البرطمانات
 // =========================================================
@@ -15933,10 +15940,12 @@ if (typeof window !== 'undefined') {
   window.cloudSchedulePush = cloudSchedulePush;
 }
 // ============== ENHANCEMENT v2 - END ==================
+
 </script>
 <script>
+// ===== MODULE 99_update_tool.js — أداة تحديث النسخة ومسح الكاش =====
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-31c';
+  const APP_BUILD = '2026-12-31d';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -15953,7 +15962,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31c — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31d — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
@@ -16238,6 +16247,7 @@ if (typeof window !== 'undefined') {
   })();
 
   cfpSyncInstallUI();
+
 </script>
 </body>
 </html>
