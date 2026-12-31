@@ -92,17 +92,19 @@ function decSheet(wb, sheetName, opt){
   }
   ws.views = [{ rightToLeft:true, state:'frozen', ySplit:headerRow, topLeftCell:'A'+(headerRow+1), activePane:'bottomLeft' }];
   const _fh = (opt.fitHeight !== undefined) ? opt.fitHeight : (rows.length <= 38 ? 1 : 0);
-  if (headers.length && rows.length && opt.autoFilter !== false && _fh === 0) ws.autoFilter = { from:{row:headerRow,column:1}, to:{row:headerRow+rows.length,column:ncols} };
+  if (headers.length && rows.length && opt.autoFilter !== false && (_fh === 0 || rows.length > 25)) ws.autoFilter = { from:{row:headerRow,column:1}, to:{row:headerRow+rows.length,column:ncols} };
   ws.pageSetup = { paperSize:9, orientation: opt.landscape ? 'landscape' : 'portrait', fitToPage:true, fitToWidth:1, fitToHeight:_fh, horizontalCentered:true };
   ws.pageSetUpPr = { fitToPage:true };
   ws.pageMargins = { left:0.25, right:0.25, top:0.3, bottom:0.3, header:0.12, footer:0.12 };
   if (opt.title && _fh === 0) { try { ws.pageSetup.printTitlesRow = '1:'+headerRow; } catch(e){} }
   try { ws.oddFooter.center.text = 'صفحة &P من &N'; ws.oddFooter.center.size = 9; ws.oddFooter.center.font = 'Calibri'; } catch(e){}
+  try { ws.oddHeader.center.text = opt.title || sheetName; ws.oddHeader.center.size = 9; ws.oddHeader.center.font = 'Calibri'; ws.oddHeader.center.color = '808080'; } catch(e){}
   return ws;
 }
 async function decDownloadWorkbook(wb, filename){
   if (typeof ExcelJS === 'undefined') { toast('مكتبة Excel (ExcelJS) غير محمّلة — تأكد من vendor/exceljs.min.js', 'danger'); return false; }
-  wb.creator = 'Ganachti Plus'; wb.created = new Date();
+  wb.creator = 'Ganachti Plus'; wb.lastModifiedBy = 'Ganachti Plus'; wb.created = new Date(); wb.modified = new Date();
+  try { if (!wb.title) wb.title = String(filename || 'تصدير').replace(/\.[^.]+$/, ''); } catch(e){}
   const buf = await wb.xlsx.writeBuffer();
   triggerBlobDownload(new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename);
   return true;
@@ -635,6 +637,7 @@ function showRecipe(r) {
         <button class="btn primary sm" onclick="printRecipeSingle('${r.id}')" title="طباعة صفحة A4 واحدة">🖨️ طباعة</button>
         <button class="btn accent sm" onclick="exportRecipePDF('${r.id}')" title="تصدير PDF صفحة A4 واحدة">📄 PDF</button>
         <button class="btn success sm" onclick="exportRecipeExcel('${r.id}')" title="تصدير Excel منسّق صفحة A4 واحدة">📊 Excel</button>
+        <button class="btn ghost sm" onclick="exportRecipeWord('${r.id}')" title="تصدير Word منسّق">📝 Word</button>
         <button class="btn danger sm" onclick="deleteRecipe('${r.id}')" ${canDo('recipe.delete') ? '' : 'disabled title="صلاحيتك لا تسمح"'}>🗑</button>
       </div>
     </div>

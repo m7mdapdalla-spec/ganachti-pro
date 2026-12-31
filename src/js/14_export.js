@@ -408,7 +408,7 @@ function officialVoucherPage(d){
 const OFFICIAL_PRINT_CSS = `
 *{margin:0;padding:0;box-sizing:border-box;letter-spacing:0!important;word-spacing:0!important}
 html,body{background:#fff;color:#1F1612;font-family:'Cairo','Tajawal','IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif;direction:rtl}
-@page{size:A4 portrait;margin:0}
+@page{size:A4 portrait;margin:0;@bottom-center{content:counter(page) ' / ' counter(pages);font-family:'Segoe UI',Tahoma,sans-serif;font-size:8pt;color:#8A7364}}
 .doc-page{width:210mm;height:296.8mm;padding:7mm 8.5mm;display:flex;flex-direction:column;page-break-after:always;break-after:page;overflow:hidden;background:#fff}
 .doc-page:last-child{page-break-after:auto;break-after:auto}
 .doc-fit{flex:0 1 auto;transform-origin:top center}
@@ -649,6 +649,7 @@ window.exportOrderExcel = async function(id) {
   ws.pageSetup = { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true };
   ws.pageSetUpPr = { fitToPage: true };
   ws.pageMargins = { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 };
+  try { ws.oddFooter.center.text = 'صفحة &P من &N'; ws.oddFooter.center.size = 9; ws.oddFooter.center.font = 'Calibri'; ws.oddHeader.center.text = `أمر إنتاج #${o.number} — ${r.name} (${r.code})`; ws.oddHeader.center.size = 9; ws.oddHeader.center.font = 'Calibri'; ws.oddHeader.center.color = '808080'; } catch(e){}
 
   // SHEET 2: إذن صرف الخامات (1×1 A4)
   const vRows = [];
@@ -677,6 +678,194 @@ window.exportOrderExcel = async function(id) {
 
   const xlsName = xlsxCleanName(`أمر_إنتاج_#${o.number || ''}_${r.code}_${r.name}_${d.qty}${unit}_${o.date || ''}`, `order_${o.number || ''}.xlsx`);
   if (await decDownloadWorkbook(wb, xlsName)) toast('✅ تم تصدير Excel الأمر (3 شيتات A4: مهندس + إذن صرف + عامل)', 'success');
+};
+
+
+// ===== تصدير Word (.doc) منسّق — نفس هوية المستندات الرسمية =====
+const WORD_CSS = `
+@page { size: A4; margin: 1.3cm 1.4cm; }
+body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 10.5pt; color: #1F1612; direction: rtl; }
+.doc-head { background: #2B1B14; color: #FFFFFF; padding: 10px 14px; border-bottom: 3px solid #B88642; }
+.doc-head .co { font-size: 10pt; color: #E7D5BC; }
+.doc-head h1 { font-size: 16pt; margin: 3px 0 2px 0; }
+.doc-head .sub { font-size: 9.5pt; color: #E7D5BC; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+th { background: #4A2E21; color: #FFFFFF; font-size: 9.5pt; padding: 6px 7px; border: 1px solid #DFD5C9; }
+td { border: 1px solid #DFD5C9; padding: 5px 7px; font-size: 10pt; vertical-align: middle; }
+.meta td { background: #F7EFE2; font-size: 9.5pt; }
+.meta td b { color: #2B1B14; }
+.group td { font-weight: bold; font-size: 10pt; }
+.total td { background: #F1E5D5; font-weight: bold; }
+.mod td { background: #FEF3C7; }
+.konsh { background: #FEF3C7; border: 1.5px solid #D97706; padding: 8px 10px; margin: 10px 0; font-size: 10pt; }
+.note { background: #FAF6F1; border-right: 3px solid #B88642; padding: 7px 10px; margin: 8px 0; font-size: 9.5pt; }
+.sect { background: #4A2E21; color: #FFFFFF; font-weight: bold; font-size: 11pt; padding: 5px 9px; margin: 12px 0 4px 0; }
+.sigs td { height: 44px; text-align: center; font-weight: bold; font-size: 9.5pt; background: #FAF6F1; }
+.foot { font-size: 8.5pt; color: #6B5E56; border-top: 1px dashed #CBBFA9; margin-top: 12px; padding-top: 5px; line-height: 1.7; }
+.pagebreak { page-break-after: always; }
+.chk { text-align: center; font-size: 12pt; }
+`;
+function _wordHeadHTML(d, title, kindKey) {
+  const o = d.o, r = d.r;
+  const ri = (typeof recipeRevisionInfo === 'function') ? recipeRevisionInfo(r) : { revision: 1, approvalStatus: 'approved', approvedBy: '' };
+  const ci = (typeof printCopyInfo === 'function') ? printCopyInfo(kindKey) : null;
+  return `<div class="doc-head"><div class="co">شركة جاناشتي بلس لتصنيع الشوكولاتة والسبريد — Ganachti Plus</div>`
+    + `<h1>${esc(title)} — ${esc(r.name)}</h1>`
+    + `<div class="sub">كود التركيبة: <b>${esc(r.code || o.code || '—')}</b> • النوع: ${esc(r.type || '—')} • الفئة: ${esc(r.category || '—')} • إصدار التركيبة: <b>v${esc(ri.revision)}</b> (${esc(ri.approvalStatus === 'draft' ? 'مسودة' : 'معتمدة')}${ri.approvedBy ? ' — ' + esc(ri.approvedBy) : ''})${ci ? ' • 🖨️ ' + esc(ci.label) : ''}</div></div>`;
+}
+function _wordFootHTML(d, kindLabel, kindKey) {
+  const ci = (typeof printCopyInfo === 'function') ? printCopyInfo(kindKey) : null;
+  const ui = (typeof _printUserInfo === 'function') ? _printUserInfo() : { name: '', role: '' };
+  const ri = (typeof recipeRevisionInfo === 'function') ? recipeRevisionInfo(d.r) : { revision: 1, approvalStatus: 'approved' };
+  return `<div class="foot">Ganachti Plus ERP • أمر #${esc(d.o.number)} • ${esc(d.r.code || d.o.code || '')} • ${esc(kindLabel)} • طُبع في: ${esc(new Date().toLocaleString('ar-EG-u-nu-latn'))}${ci ? ' • ' + esc(ci.label) : ''}<br>✍️ توقيع إلكتروني: ${esc(ui.name || '—')}${ui.role ? ' (' + esc(ui.role) + ')' : ''} • إصدار التركيبة v${esc(ri.revision)} (${esc(ri.approvalStatus === 'draft' ? 'مسودة' : 'معتمدة')})</div>`;
+}
+function _wordMetaTable(d) {
+  const o = d.o;
+  const cell = (l, v) => `<td><b>${esc(l)}:</b> ${esc(v)}</td>`;
+  return `<table class="meta"><tr>`
+    + cell('تاريخ الصب', o.date || '—') + cell('LOT', o.lot || '—') + cell('BATCH', o.batch || '—') + cell('EXP', o.exp || '—')
+    + `</tr><tr>`
+    + cell('تاريخ الكونش', o.conching_date || '—')
+    + cell('كمية الأمر', fmt(d.qty, 2) + ' ' + d.unit + (d.baseMode ? ' (أساس)' : ''))
+    + cell('الإجمالي الفعلي', fmt(d.totalQty, 3) + ' ' + d.unit)
+    + cell('الحالة', o.status || '—')
+    + `</tr></table>`;
+}
+function _wordKonshHTML(d) {
+  return `<div class="konsh"><b>⚗️ الموضوع فعليًا في الكونش / التعديل الفعلي على هذه التشغيلة (الريسيبي الأساسية ثابتة لا تتغيّر):</b><br>${esc(d.konshSummary || 'مطابق للريسيبي القياسية (أو يُدوّن يدويًا عند التشغيل)')}</div>`;
+}
+function _wordSigsHTML(rows) {
+  return `<table class="sigs">${rows.map(cells => '<tr>' + cells.map(c => `<td>${esc(c[0])}<br><span style="font-weight:normal;font-size:9pt;color:#6B5E56;">${esc(c[1] || 'الاسم والتوقيع')}</span></td>`).join('') + '</tr>').join('')}</table>`;
+}
+function _wordStepsHTML(d) {
+  const r = d.r;
+  const gen = (typeof defaultRecipeSteps === 'function') ? defaultRecipeSteps(r) : { productionSteps: [], qualityChecks: [], packagingSteps: [] };
+  const list = v => (typeof officialListTexts === 'function') ? officialListTexts(v) : (v || []);
+  const pSteps = list(r.productionSteps).length ? list(r.productionSteps) : gen.productionSteps;
+  const qSteps = list(r.qualityChecks).length ? list(r.qualityChecks) : gen.qualityChecks;
+  const pkSteps = list(r.packagingSteps).length ? list(r.packagingSteps) : gen.packagingSteps;
+  const sec = (t, items) => items && items.length ? `<div class="sect">${esc(t)}</div><ol>${items.slice(0, 8).map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '';
+  return sec('🏭 خطوات الإنتاج', pSteps) + sec('🛡 فحوصات الجودة', qSteps) + sec('📦 التغليف والتعبئة', pkSteps);
+}
+function buildWordOrderHTML(id, types) {
+  const d = officialOrderData(id);
+  if (!d) return null;
+  types = types || ['eng'];
+  try { registerOfficialPrint(d, types); } catch (e) {}
+  const o = d.o, r = d.r;
+  const pages = [];
+  if (types.includes('eng')) {
+    let seq = 0;
+    const rows = d.canonGroups.map(grp => {
+      const g = grp.group;
+      let h = `<tr class="group"><td colspan="7" style="background:${esc(g.bg)};color:${esc(g.text)};">${esc(g.ico)} ${esc(g.order)}. ${esc(g.label)} (${grp.items.length})</td></tr>`;
+      grp.items.forEach(ing => {
+        seq++;
+        const mod = ing._extra ? ' (تعويضي)' : (ing._add ? ' (ملحق)' : '');
+        const act = ing._extra ? ('<b>' + esc(officialAmtTxt(ing.amt, d.unit)) + '</b>') : (ing._isMod ? ('<b>' + esc(officialAmtTxt(ing.amt, d.unit)) + '</b> (' + esc(fmt(ing.amt - ing.stdAmt, 3)) + ')') : '');
+        h += `<tr${ing._isMod || ing._extra ? ' class="mod"' : ''}><td style="text-align:center;">${seq}</td><td><b>${esc(ing.name)}</b>${esc(mod)}</td><td>${esc(ing.stage)}</td><td style="text-align:center;">${esc((typeof officialPctTxt === 'function') ? officialPctTxt(ing).replace(/<[^>]+>/g, '') : fmt(ing.stdPct, 2) + '%')}</td><td style="text-align:center;">${esc(officialAmtTxt(ing._extra ? 0 : ing.stdAmt, d.unit))}</td><td style="text-align:center;">${act}</td><td class="chk">☐</td></tr>`;
+      });
+      return h;
+    }).join('');
+    pages.push(_wordHeadHTML(d, 'أمر إنتاج رسمي', 'eng') + _wordMetaTable(d)
+      + `<table><tr><th style="width:4%;">#</th><th style="width:24%;">المكوّن</th><th style="width:17%;">مرحلة الإضافة</th><th style="width:10%;">النسبة</th><th style="width:14%;">القياسي (ثابت)</th><th style="width:24%;">الموضوع فعليًا في الكونش</th><th style="width:7%;">تم</th></tr>${rows}`
+      + `<tr class="total"><td></td><td>الإجمالي الكلي (${seq} بند${d.baseMode ? ' — نظام أساس' : ''})</td><td></td><td style="text-align:center;">${fmt(d.totalStdPct, 2)}%</td><td style="text-align:center;">${fmt(d.totalStdQty, 3)} ${esc(d.unit)}</td><td style="text-align:center;">${fmt(d.totalQty, 3)} ${esc(d.unit)}</td><td></td></tr></table>`
+      + _wordKonshHTML(d)
+      + _wordStepsHTML(d)
+      + ((r.notes || '').trim() ? `<div class="note"><b>ملاحظات التركيبة:</b> ${esc(r.notes)}</div>` : '')
+      + ((o.notes || '').trim() ? `<div class="note"><b>ملاحظات الأمر:</b> ${esc(o.notes)}</div>` : '')
+      + _wordSigsHTML([[['مسؤول الإنتاج', o.operator || ''], ['مسؤول الجودة', o.qa_operator || ''], ['اعتماد الإدارة', ''], ['الصبّ / المراجعة', o.prod_reviewer || '']]])
+      + _wordFootHTML(d, 'نسخة المهندس', 'eng'));
+  }
+  if (types.includes('voucher')) {
+    let seq = 0;
+    const rows = d.canonGroups.map(grp => grp.items.map(ing => {
+      seq++;
+      const note = ing._isMod ? `تعديل فعلي (القياسي ${fmt(ing.stdAmt, 3)})` : ing.stage;
+      return `<tr${ing._isMod || ing._extra ? ' class="mod"' : ''}><td style="text-align:center;">${seq}</td><td><b>${esc(ing.name)}</b>${ing._add ? ' (ملحق)' : ''}${ing._extra ? ' (تعويضي)' : ''}</td><td style="text-align:center;">${esc(d.unit)}</td><td style="text-align:center;"><b>${fmt(ing.amt, 3)}</b></td><td></td><td></td><td>${esc(note)}</td></tr>`;
+    }).join('')).join('');
+    pages.push(_wordHeadHTML(d, 'إذن صرف خامات', 'voucher')
+      + `<table class="meta"><tr><td><b>رقم إذن الصرف:</b> SR-${esc(o.number)}</td><td><b>تاريخ الإذن:</b> ${esc(o.date || '—')}</td><td><b>الإدارة الطالبة:</b> الإنتاج</td><td><b>المخزن الصارف:</b> مخزن الخامات</td></tr><tr><td><b>أمر الإنتاج:</b> #${esc(o.number)} (${esc(r.code || o.code || '')})</td><td><b>LOT / BATCH:</b> ${esc(o.lot || '—')} / ${esc(o.batch || '—')}</td><td><b>كمية الأمر:</b> ${fmt(d.qty, 2)} ${esc(d.unit)}</td><td><b>إجمالي المنصرف المطلوب:</b> ${fmt(d.totalQty, 3)} ${esc(d.unit)}</td></tr></table>`
+      + `<table><tr><th style="width:4%;">م</th><th style="width:27%;">الصنف</th><th style="width:8%;">الوحدة</th><th style="width:14%;">الكمية المطلوبة</th><th style="width:15%;">المنصرف فعليًا</th><th style="width:14%;">رقم اللوط</th><th style="width:18%;">ملاحظات / المرحلة</th></tr>${rows}`
+      + `<tr class="total"><td></td><td>إجمالي بنود الصرف (${seq} صنف)</td><td style="text-align:center;">${esc(d.unit)}</td><td style="text-align:center;">${fmt(d.totalQty, 3)}</td><td></td><td></td><td></td></tr></table>`
+      + (d.hasConcheMods ? _wordKonshHTML(d) : '')
+      + `<div class="note"><b>تعليمات الصرف:</b> تُصرف الكميات الفعلية المطلوبة أعلاه من مخزن الخامات (مشمول بها أي بدائل أو تعويضات معتمدة للكونش)، ويُدوّن المنصرف فعليًا ورقم اللوط لكل صنف عند الصرف. عند نقص أي صنف يُبلَّغ الإنتاج فورًا قبل صرف بديل.</div>`
+      + _wordSigsHTML([[['طلب الإنتاج', o.operator || ''], ['اعتماد مدير الإنتاج', ''], ['صرف أمين المخزن', ''], ['المستلم', o.prod_maker || '']]])
+      + `<div class="foot">ختم مخزن الخامات: ____________ &nbsp;&nbsp;•&nbsp;&nbsp; </div>`
+      + _wordFootHTML(d, 'إذن صرف الخامات', 'voucher'));
+  }
+  if (types.includes('worker')) {
+    const groups = [];
+    d.ings.forEach(ing => {
+      const last = groups[groups.length - 1];
+      if (last && last.stage === ing.stage) last.items.push(ing);
+      else groups.push({ stage: ing.stage, items: [ing] });
+    });
+    const body = groups.map((g, gi) => {
+      const rows = g.items.map(ing => `<tr${ing._isMod || ing._extra ? ' class="mod"' : ''}><td><b>${esc(ing.name)}</b>${ing._add ? ' (ملحق)' : ''}${ing._extra ? ' (تعويضي)' : ''}${ing._isMod ? ' — بدل ' + esc(fmt(ing.stdAmt, 3)) : ''}</td><td style="text-align:center;"><b>${esc(officialAmtTxt(ing.amt, d.unit))}</b></td><td class="chk">☐</td><td class="chk">☐</td></tr>`).join('');
+      return `<div class="sect">${gi + 1}. ${esc(g.stage)}</div><table><tr><th style="width:52%;">الخامة</th><th style="width:22%;">الكمية</th><th style="width:13%;">اتوزن</th><th style="width:13%;">اتضاف</th></tr>${rows}</table>`;
+    }).join('');
+    pages.push(_wordHeadHTML(d, 'كارت تشغيل', 'worker') + _wordMetaTable(d)
+      + body
+      + `<table><tr class="total"><td>الإجمالي الفعلي للباتش</td><td style="text-align:center;">${fmt(d.totalQty, 3)} ${esc(d.unit)}</td><td></td><td></td></tr></table>`
+      + _wordKonshHTML(d)
+      + _wordSigsHTML([[['صنع الباتش', o.prod_maker || ''], ['وقت البدء / الانتهاء', '__ : __ / __ : __'], ['المراجعة النهائية', o.prod_reviewer || '']]])
+      + _wordFootHTML(d, 'نسخة العامل', 'worker'));
+  }
+  const kindName = types.length > 1 ? ('أمر إنتاج #' + o.number) : ((types[0] === 'voucher' ? 'إذن صرف' : types[0] === 'worker' ? 'نسخة العامل' : 'نسخة المهندس') + ' #' + o.number);
+  return '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" dir="rtl" lang="ar"><head><meta charset="utf-8"><title>'
+    + esc(kindName + ' — ' + (r.name || '')) + '</title><style>' + WORD_CSS + '</style></head><body>'
+    + pages.map((pg, i) => pg + (i < pages.length - 1 ? '<div class="pagebreak"></div>' : '')).join('')
+    + '</body></html>';
+}
+window.exportOrderWord = async function(id, mode) {
+  mode = mode || 'all';
+  const o = STATE.orders.orders.find(x => x.id === id);
+  if (!o) { toast('الأمر مش موجود', 'danger'); return; }
+  const r = orderRecipe(o);
+  if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
+  const map = { voucher: ['voucher'], worker: ['worker'], eng: ['eng'], both: ['voucher', 'eng'], all: ['voucher', 'worker', 'eng'] };
+  const types = map[mode] || ['eng'];
+  const html = buildWordOrderHTML(id, types);
+  if (!html) { toast('تعذر تجهيز بيانات الأمر', 'danger'); return; }
+  const tagMap = { worker: 'نسخة_العامل_', eng: 'نسخة_المهندس_', voucher: 'إذن_صرف_', all: 'أمر_إنتاج_' };
+  const fname = pdfCleanName(`${tagMap[mode] || 'أمر_إنتاج_'}#${o.number}_${r.code}_${r.name}_${fmt(o.quantity, 2)}${o.unit || 'كجم'}_${o.date || ''}`, 'order.doc').replace(/\.pdf$/i, '.doc');
+  triggerBlobDownload(new Blob(['\ufeff' + html], { type: 'application/msword' }), fname);
+  toast('✅ تم تصدير Word: ' + fname, 'success');
+};
+function buildWordRecipeHTML(r) {
+  const ri = (typeof recipeRevisionInfo === 'function') ? recipeRevisionInfo(r) : { revision: 1, approvalStatus: 'approved', approvedBy: '' };
+  const all = (typeof collectAllIngredients === 'function') ? collectAllIngredients(r) : (r.ingredients || []);
+  const rows = all.map((i, idx) => {
+    const pct = Number(i.percentage ?? i.pct) || 0;
+    return `<tr${idx % 2 ? ' class="mod"' : ''}><td style="text-align:center;">${idx + 1}</td><td><b>${esc(i.name || i.n || '')}</b></td><td>${esc(i.cat || '')}</td><td style="text-align:center;">${fmt(pct, pct > 0 && pct < 0.01 ? 4 : 2)}%</td><td style="text-align:center;">${fmt(pct, 3)} كجم</td></tr>`;
+  }).join('');
+  const totalPct = all.reduce((a, i) => a + (Number(i.percentage ?? i.pct) || 0), 0);
+  const gen = (typeof defaultRecipeSteps === 'function') ? defaultRecipeSteps(r) : { productionSteps: [], qualityChecks: [], packagingSteps: [] };
+  const list = v => (typeof officialListTexts === 'function') ? officialListTexts(v) : (v || []);
+  const sec = (t, items) => items && items.length ? `<div class="sect">${esc(t)}</div><ol>${items.slice(0, 10).map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : '';
+  const pSteps = list(r.productionSteps).length ? list(r.productionSteps) : gen.productionSteps;
+  const qSteps = list(r.qualityChecks).length ? list(r.qualityChecks) : gen.qualityChecks;
+  const pkSteps = list(r.packagingSteps).length ? list(r.packagingSteps) : gen.packagingSteps;
+  return '<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" dir="rtl" lang="ar"><head><meta charset="utf-8"><title>'
+    + esc('تركيبة ' + (r.code || '') + ' — ' + (r.name || '')) + '</title><style>' + WORD_CSS + '</style></head><body>'
+    + `<div class="doc-head"><div class="co">شركة جاناشتي بلس لتصنيع الشوكولاتة والسبريد — Ganachti Plus</div><h1>🍫 تركيبة — ${esc(r.name)}</h1><div class="sub">كود التركيبة: <b>${esc(r.code || '—')}</b> • النوع: ${esc(r.type || '—')} • الفئة: ${esc(r.category || '—')} • إصدار التركيبة: <b>v${esc(ri.revision)}</b> (${esc(ri.approvalStatus === 'draft' ? 'مسودة' : 'معتمدة')}${ri.approvedBy ? ' — ' + esc(ri.approvedBy) : ''})</div></div>`
+    + `<table class="meta"><tr><td><b>الوحدة:</b> ${esc(r.unit || 'كجم')}</td><td><b>عدد المكونات:</b> ${all.length}</td><td><b>نسبة التركيبة:</b> ${fmt(totalPct, 2)}%</td><td><b>الكمية المرجعية:</b> 100 كجم</td></tr></table>`
+    + `<table><tr><th style="width:5%;">#</th><th style="width:42%;">المكوّن</th><th style="width:18%;">التصنيف</th><th style="width:15%;">النسبة %</th><th style="width:20%;">لكل 100 كجم</th></tr>${rows}`
+    + `<tr class="total"><td></td><td>الإجمالي (${all.length} مكوّن)</td><td></td><td style="text-align:center;">${fmt(totalPct, 2)}%</td><td style="text-align:center;">${fmt(totalPct, 3)} كجم</td></tr></table>`
+    + sec('🏭 خطوات الإنتاج', pSteps) + sec('🛡 فحوصات الجودة', qSteps) + sec('📦 التغليف والتعبئة', pkSteps)
+    + ((r.notes || '').trim() ? `<div class="note"><b>ملاحظات التركيبة:</b> ${esc(r.notes)}</div>` : '')
+    + `<table class="sigs"><tr><td>اعتماد التركيبة<br><span style="font-weight:normal;font-size:9pt;color:#6B5E56;">${esc(ri.approvedBy || 'الاسم والتوقيع')}</span></td><td>مسؤول الإنتاج<br><span style="font-weight:normal;font-size:9pt;color:#6B5E56;">الاسم والتوقيع</span></td></tr></table>`
+    + `<div class="foot">Ganachti Plus ERP • مستند تركيبة ${esc(r.code || '')} • إصدار v${esc(ri.revision)} • صُدّر في: ${esc(new Date().toLocaleString('ar-EG-u-nu-latn'))}</div>`
+    + '</body></html>';
+}
+window.exportRecipeWord = async function(id) {
+  const r = STATE.recipes.recipes.find(x => x.id === id);
+  if (!r) { toast('الريسيبي مش موجود', 'danger'); return; }
+  const html = buildWordRecipeHTML(r);
+  const fname = pdfCleanName(`تركيبة_${r.code || ''}_${r.name || ''}`, 'recipe.doc').replace(/\.pdf$/i, '.doc');
+  triggerBlobDownload(new Blob(['\ufeff' + html], { type: 'application/msword' }), fname);
+  toast('✅ تم تصدير Word: ' + fname, 'success');
 };
 
 // ===== تصدير كل أوامر الإنتاج =====

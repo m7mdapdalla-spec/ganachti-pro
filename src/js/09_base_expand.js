@@ -222,6 +222,7 @@ function renderOrders() {
               <div class="ds-btns">
                 <button class="btn ghost sm" onclick="cleanPrintOrder('${o.id}')">🖨️ الكل (3)</button>
                 <button class="btn success sm" onclick="exportOrderExcel('${o.id}')">📊 Excel</button>
+                <button class="btn ghost sm" onclick="exportOrderWord('${o.id}','all')" title="حزمة Word كاملة (مهندس + إذن صرف + عامل)">📝 Word</button>
               </div>
             </div>
           </div>
