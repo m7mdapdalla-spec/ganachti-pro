@@ -138,7 +138,7 @@ function toast(msg, kind='info') {
 }
 
 // ============== THEME ==============
-const CF_THEMES = [['dark', '🎵 تيك توك (أسود)'], ['light', '☀️ فاتح'], ['navy', '🌌 كحلي حديث'], ['cocoa', '🍫 شوكولاتة دافئة'], ['royal', '👑 سونج هو الملكي'], ['purple', '🟣 بنفسجي نيون'], ['emerald', '🌿 زمردي'], ['rose', '🌸 وردي ناعم'], ['shadow', '👑 ملك الظلال — جين وو'], ['factory', '🏭 مصنع جاناشتي (كريمي ذهبي)'], ['orange', '🟠 أسود برتقالي']];
+const CF_THEMES = [['dark', '🎵 تيك توك (أسود)'], ['light', '☀️ فاتح'], ['navy', '🌌 كحلي حديث'], ['cocoa', '🍫 شوكولاتة دافئة'], ['royal', '👑 سونج هو الملكي'], ['purple', '🟣 بنفسجي نيون'], ['emerald', '🌿 زمردي'], ['rose', '🌸 وردي ناعم'], ['shadow', '👑 ملك الظلال — جين وو'], ['factory', '🏭 مصنع جاناشتي (كريمي ذهبي)'], ['orange', '🟠 أسود برتقالي'], ['petrol', '🧪 بترولي وبرتقالي'], ['black', '🟢 أسود وأخضر'], ['navy2', '🔮 كحلي وموف'], ['violet', '💜 بنفسجي وأزرق وذهبي'], ['olive', '🫒 زيتي وهوت بينك'], ['maroon', '🍷 نبيتي وتركواز']];
 function applyTheme(t) {
   if (!CF_THEMES.some(x => x[0] === t)) t = 'shadow';
   document.documentElement.setAttribute('data-theme', t);
