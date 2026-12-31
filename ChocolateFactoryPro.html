@@ -4359,7 +4359,7 @@ async function restorePayrollFromFile() {
   return false;
 }
 async function mirrorPayrollToFile(force) {
-  if (!STATE.dirHandle) return false;
+  // WP-7 (D-07): المرآة بتتكتب دايمًا في localStorage (ومنها للسحابة) — مش بس لما في مجلد مربوط، عشان مرتبات الموبايل تترفع
   try {
     const raw = localStorage.getItem(PAYROLL_LS_KEY);
     if (!raw) return false;
@@ -4367,7 +4367,7 @@ async function mirrorPayrollToFile(force) {
     const data = JSON.parse(raw);
     // حماية: مانمسحش ملف فيه موظفين بسبب نسخة فاضية في المتصفح
     if (((data.emps) || []).length === 0) {
-      const existing = await readJSON('payroll.json', null);
+      const existing = _readLocal('payroll.json');
       if (existing && ((existing.emps) || []).length > 0) {
         toast('⚠️ بيانات المرتبات في المتصفح فاضية — لم يتم استبدال ملف payroll.json الموجود لحماية بياناتك', 'warning');
         _payrollMirrorRaw = raw;
@@ -15371,9 +15371,226 @@ function _markLocalWrite() { try { localStorage.setItem('GANACHTI_LAST_LOCAL_WRI
 // Wrap local write marker by monkey-patching _writeLocal (defined earlier)
 (function(){
   const _orig = _writeLocal;
-  window._writeLocal = _writeLocal = function(name, data) { const ok = _orig(name, data); if (ok) _markLocalWrite(); return ok; };
+  window._writeLocal = _writeLocal = function(name, data) {
+    const ok = _orig(name, data);
+    if (ok) {
+      _markLocalWrite();
+      try {
+        const rawSt = localStorage.getItem('GANACHTI_CLOUD_SYNC_V1');
+        const st = rawSt ? JSON.parse(rawSt) : { v: 1, files: {} };
+        st.files = st.files || {};
+        st.files[name] = Object.assign({}, st.files[name], { localAt: new Date().toISOString() });
+        localStorage.setItem('GANACHTI_CLOUD_SYNC_V1', JSON.stringify(st));
+      } catch (e) {}
+    }
+    return ok;
+  };
 })();
 
+// ============== WP-7 مزامنة لكل ملف: هاش + وقت + جهاز، تعارض بيوقف ويعرض، لقطة قبل السحب ==============
+function _cloudSyncState() {
+  try {
+    const raw = localStorage.getItem('GANACHTI_CLOUD_SYNC_V1');
+    const st = raw ? JSON.parse(raw) : { v: 1, files: {} };
+    if (!st || typeof st !== 'object') return { v: 1, files: {} };
+    if (!st.files || typeof st.files !== 'object') st.files = {};
+    return st;
+  } catch (e) { return { v: 1, files: {} }; }
+}
+function _saveCloudSyncState(st) {
+  try { localStorage.setItem('GANACHTI_CLOUD_SYNC_V1', JSON.stringify(st)); } catch (e) {}
+}
+async function _cloudHash(data) {
+  try { return await _sha256Text(JSON.stringify(data == null ? null : data)); } catch (e) { return 'h' + String(JSON.stringify(data)).length; }
+}
+function _cloudCountForFile(name, data) {
+  if (data == null) return '—';
+  try {
+    switch (name) {
+      case 'recipes.json': return (Array.isArray(data.recipes) ? data.recipes.length : 0) + ' تركيبة';
+      case 'orders.json': return (Array.isArray(data.orders) ? data.orders.length : 0) + ' أمر';
+      case 'inventory.json': return (Array.isArray(data.materials) ? data.materials.length : 0) + ' خامة';
+      case 'errors.json': return (Array.isArray(data.errors) ? data.errors.length : 0) + ' خطأ';
+      case 'packaging.json': case 'cleaning.json': return (Array.isArray(data.items) ? data.items.length : 0) + ' صنف';
+      case 'quality.json': return (Array.isArray(data.checks) ? data.checks.length : 0) + ' شيك ليست';
+      case 'factory_pro_db.json': return (Array.isArray(data.lots) ? data.lots.length : 0) + ' لوت / ' + (Array.isArray(data.audit) ? data.audit.length : 0) + ' تدقيق';
+      case 'finished.json': case 'wip.json': return (Array.isArray(data.items) ? data.items.length : 0) + ' بند';
+      case 'sales.json': return (Array.isArray(data.orders) ? data.orders.length : 0) + ' طلبية';
+      case 'daily.json': return (Array.isArray(data.entries) ? data.entries.length : 0) + ' يوم';
+      case 'payroll.json': return (Array.isArray(data.emps) ? data.emps.length : 0) + ' موظف';
+      case 'session.json': return 'جلسة';
+      default: return 'بيانات';
+    }
+  } catch (e) { return '—'; }
+}
+async function cloudSnapshotBeforePull() {
+  const at = new Date().toISOString();
+  const key = 'cfp_pre_cloud_pull_' + at.replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
+  let ok = false;
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: at, backup: buildBackupObject() }));
+    ok = true;
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try { triggerBlobDownload(new Blob([JSON.stringify(buildBackupObject(), null, 2)], { type: 'application/json' }), 'cloud_pre_pull_snapshot.json'); } catch (e) {}
+  }
+  try {
+    const st = _cloudSyncState();
+    st.lastPrePullSnapshotAt = at;
+    st.lastPrePullSnapshotKey = ok ? key : 'download';
+    _saveCloudSyncState(st);
+  } catch (e) {}
+  return { ok: ok, at: at, key: ok ? key : 'download' };
+}
+async function cloudBuildSyncPlan(onlyNames) {
+  const meta = (await cloudGetMeta()) || {};
+  const metaFiles = (meta.files && typeof meta.files === 'object') ? meta.files : {};
+  const st = _cloudSyncState();
+  const names = (onlyNames && onlyNames.length) ? CLOUD_FILES.filter(n => onlyNames.includes(n)) : CLOUD_FILES.slice();
+  const plan = [];
+  for (const name of names) {
+    const local = _readLocal(name);
+    const localPresent = local !== undefined;
+    const localHash = localPresent ? await _cloudHash(local) : null;
+    const fstate = st.files[name] || {};
+    const baseHash = fstate.baseHash || null;
+    let remoteFile = null;
+    try {
+      remoteFile = _cloudFileIds[name] ? { id: _cloudFileIds[name] } : await cloudFindFile(name);
+      if (remoteFile) _cloudFileIds[name] = remoteFile.id;
+    } catch (e) {}
+    let remoteExists = !!remoteFile;
+    let remoteHash = null, remoteAt = '', remoteBy = '', remoteData = undefined;
+    const mEntry = metaFiles[name] || null;
+    if (remoteExists) {
+      remoteAt = (mEntry && mEntry.at) || remoteFile.modifiedTime || meta.updatedAt || '';
+      remoteBy = (mEntry && mEntry.deviceId) || meta.deviceId || '';
+      if (mEntry && mEntry.hash) remoteHash = mEntry.hash;
+      else {
+        try { remoteData = await cloudDownloadFile(remoteFile.id); remoteHash = await _cloudHash(remoteData); }
+        catch (e) { remoteExists = false; }
+      }
+    }
+    let action;
+    if (!localPresent && !remoteExists) action = 'none';
+    else if (localPresent && !remoteExists) action = 'push';
+    else if (!localPresent && remoteExists) action = 'pull';
+    else if (localHash && remoteHash && localHash === remoteHash) action = 'same';
+    else if (baseHash && localHash === baseHash) action = 'pull';
+    else if (baseHash && remoteHash === baseHash) action = 'push';
+    else action = 'conflict';
+    if (remoteExists && remoteData === undefined && (action === 'conflict' || action === 'pull')) {
+      try { remoteData = await cloudDownloadFile(remoteFile.id); if (!remoteHash) remoteHash = await _cloudHash(remoteData); } catch (e) {}
+    }
+    plan.push({
+      name: name, action: action, localPresent: localPresent, remoteExists: remoteExists,
+      localHash: localHash, remoteHash: remoteHash, baseHash: baseHash,
+      localAt: fstate.localAt || '', remoteAt: remoteAt, remoteBy: remoteBy,
+      localCount: _cloudCountForFile(name, localPresent ? local : null),
+      remoteCount: remoteExists ? _cloudCountForFile(name, remoteData !== undefined ? remoteData : null) : '—',
+      remoteData: remoteData,
+    });
+  }
+  return plan;
+}
+async function cloudApplySyncPlan(plan, choices, opts) {
+  opts = opts || {};
+  choices = choices || {};
+  const needsPull = (plan || []).some(p => p.action === 'pull' || (p.action === 'conflict' && choices[p.name] === 'remote'));
+  let snap = null;
+  if (needsPull) snap = await cloudSnapshotBeforePull();
+  const meta = (await cloudGetMeta()) || {};
+  const filesMeta = Object.assign({}, (meta.files && typeof meta.files === 'object') ? meta.files : {});
+  const st = _cloudSyncState();
+  let pushed = 0, pulled = 0;
+  const skipped = [];
+  for (const p of (plan || [])) {
+    let action = p.action;
+    if (action === 'conflict') action = choices[p.name] === 'remote' ? 'pull' : (choices[p.name] === 'local' ? 'push' : 'skip');
+    if (opts.pullOnly && action === 'push') action = 'skip';
+    if (opts.restoreMode && action === 'push') action = 'skip';
+    if (action === 'skip' || action === 'none') { if (action === 'skip') skipped.push(p.name); continue; }
+    if (action === 'same') {
+      if (p.localHash) {
+        st.files[p.name] = { baseHash: p.localHash, localAt: p.localAt || '', remoteHash: p.remoteHash || p.localHash };
+        if (p.remoteHash && !filesMeta[p.name]) filesMeta[p.name] = { hash: p.remoteHash, at: p.remoteAt || '', deviceId: p.remoteBy || '' };
+      }
+      continue;
+    }
+    if (action === 'pull') {
+      let data = p.remoteData;
+      if (data === undefined) {
+        const f = await cloudFindFile(p.name);
+        if (!f) { skipped.push(p.name); continue; }
+        _cloudFileIds[p.name] = f.id;
+        data = await cloudDownloadFile(f.id);
+      }
+      _writeLocal(p.name, data);
+      const h = p.remoteHash || await _cloudHash(data);
+      filesMeta[p.name] = { hash: h, at: p.remoteAt || new Date().toISOString(), deviceId: p.remoteBy || '' };
+      st.files[p.name] = { baseHash: h, localAt: new Date().toISOString(), remoteHash: h };
+      pulled++;
+    } else if (action === 'push') {
+      const local = _readLocal(p.name);
+      if (local === undefined) { skipped.push(p.name); continue; }
+      const ex = _cloudFileIds[p.name] ? { id: _cloudFileIds[p.name] } : await cloudFindFile(p.name);
+      const up = await cloudUpload(p.name, local, ex && ex.id ? ex.id : null);
+      if (up && up.id) _cloudFileIds[p.name] = up.id;
+      const h = p.localHash || await _cloudHash(local);
+      const at = new Date().toISOString();
+      filesMeta[p.name] = { hash: h, at: at, deviceId: _cloudDeviceId() };
+      st.files[p.name] = { baseHash: h, localAt: p.localAt || at, remoteHash: h };
+      pushed++;
+    }
+  }
+  _saveCloudSyncState(st);
+  if (pushed > 0 || pulled > 0 || Object.keys(filesMeta).length) {
+    await cloudSetMeta({
+      schema: 2, files: filesMeta,
+      lastPushAt: pushed > 0 ? new Date().toISOString() : (meta.lastPushAt || ''),
+      lastPushedBy: pushed > 0 ? _cloudDeviceId() : (meta.lastPushedBy || ''),
+      fileCount: Object.keys(filesMeta).length,
+    });
+  }
+  return { pushed: pushed, pulled: pulled, skipped: skipped, snapshot: snap };
+}
+function showCloudConflictModal(plan) {
+  STATE._cloudConflictPlan = plan;
+  const conflicts = plan.filter(p => p.action === 'conflict');
+  const autoLines = plan.filter(p => p.action === 'push' || p.action === 'pull').map(p => {
+    const verb = p.action === 'push' ? 'هيترفع من الجهاز' : 'هيتنزل من السحابة';
+    return '<div style="font-size:12px;color:var(--text-2);padding:3px 0;">• <strong dir="ltr">' + esc(p.name) + '</strong> — ' + verb + ' (' + esc(p.action === 'push' ? p.localCount : p.remoteCount) + ')</div>';
+  }).join('');
+  const rows = conflicts.map(p => `
+    <div style="border:1.5px solid var(--warning);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--warning-soft);">
+      <div style="font-weight:900;font-size:13px;" dir="ltr">${esc(p.name)}</div>
+      <div style="font-size:12px;line-height:1.9;margin:4px 0;">
+        📱 نسخة الجهاز: <strong>${esc(p.localCount)}</strong> — آخر تعديل محلي ${esc(String(p.localAt || 'غير معروف').replace('T', ' ').slice(0, 19))}
+        <br>☁️ نسخة السحابة: <strong>${esc(p.remoteCount)}</strong> — آخر رفع ${esc(String(p.remoteAt || 'غير معروف').replace('T', ' ').slice(0, 19))}${p.remoteBy ? ' • جهاز ' + esc(p.remoteBy) : ''}
+      </div>
+      <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="local" style="width:auto;"> الاحتفاظ بنسخة الجهاز ورفعها (السحابة الحالية هتستبدل)</label>
+      <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="remote" style="width:auto;"> أخذ نسخة السحابة واستبدال الجهاز بيها</label>
+    </div>`).join('');
+  const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">⚠️ الملفات دي اتغيرت على الجهازين من آخر مزامنة — <strong>مفيش حاجة اتكتبت فوقها</strong>. اختر لكل ملف النسخة اللي تكمل بيها، وبعدين احفظ. (قبل أي سحب بيتحفظ لقطة محلية من بيانات الجهاز الحالي.)</div>${rows}${autoLines ? '<div style="margin-top:6px;"><div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">ملفات من غير تعارض (هتتنفذ لوحدها):</div>' + autoLines + '</div>' : ''}`;
+  openModal('☁️ تعارض مزامنة — اختر لكل ملف', body, async () => {
+    const choices = {};
+    const missing = [];
+    conflicts.forEach(p => {
+      const inp = document.querySelector('input[name="cf_' + p.name + '"]:checked');
+      if (inp) choices[p.name] = inp.value; else missing.push(p.name);
+    });
+    if (missing.length) { toast('⛔ اختر نسخة لكل ملف متعارض: ' + missing.join('، '), 'danger'); return false; }
+    const res = await cloudApplySyncPlan(plan, choices);
+    if (res.pulled > 0) { await loadAll(); renderAll(); }
+    STATE._cloudConflicts = [];
+    try { await auditLog('cloud.conflict.resolve', 'حل تعارض مزامنة: ' + JSON.stringify(choices) + ' — رفع ' + res.pushed + ' وتنزيل ' + res.pulled, { choices: choices }); } catch (e) {}
+    toast('✅ تم حل التعارض — اترفع ' + res.pushed + ' ملف واتنزل ' + res.pulled + ' ملف', 'success');
+    _cloudRefreshLabel();
+  });
+}
+window.showCloudConflictModal = showCloudConflictModal;
+window.cloudBuildSyncPlan = cloudBuildSyncPlan;
+window.cloudApplySyncPlan = cloudApplySyncPlan;
 function cloudSchedulePush(name) {
   if (!cloudClientId()) return; // not configured
   if (name) _cloudPending.add(name);
@@ -15383,111 +15600,147 @@ function cloudSchedulePush(name) {
 async function cloudPushPending(forceAll) {
   if (_cloudPushing) return;
   if (!cloudClientId()) return;
-  // only push if signed in or we can silently get token
+  if (forceAll) { await cloudSyncNow({ interactive: false, quiet: true }); return; }
   let tk; try { tk = await cloudToken(false); } catch (e) { _cloudRefreshLabel(); return; }
   if (!tk) return;
+  const names = Array.from(_cloudPending);
+  if (!names.length) return;
   _cloudPushing = true;
   try {
-    const names = forceAll ? CLOUD_FILES.slice() : Array.from(_cloudPending);
-    if (!names.length) { _cloudPushing = false; return; }
-    _cloudPending.clear();
-    let n = 0;
-    for (const name of names) {
-      const val = _readLocal(name);
-      if (val === undefined) continue;
-      const ex = _cloudFileIds[name] || await cloudFindFile(name);
-      const up = await cloudUpload(name, val, ex && ex.id ? ex.id : null);
-      if (up && up.id) _cloudFileIds[name] = up.id;
-      n++;
+    const plan = await cloudBuildSyncPlan(names);
+    const conflicts = plan.filter(p => p.action === 'conflict');
+    const rest = plan.filter(p => p.action !== 'conflict');
+    if (rest.length) await cloudApplySyncPlan(rest, {});
+    conflicts.forEach(p => _cloudPending.delete(p.name));
+    rest.forEach(p => _cloudPending.delete(p.name));
+    if (conflicts.length) {
+      STATE._cloudConflicts = conflicts.map(p => p.name);
+      toast('☁️ تعارض مزامنة في: ' + conflicts.map(p => p.name).join('، ') + ' — مفيش حاجة اتكتبت فوقها. اضغط «مزامنة الآن» لاختيار النسخة.', 'warning');
+      try { if (typeof showSaveBanner === 'function') showSaveBanner('☁️ تعارض مزامنة في ' + conflicts.map(p => p.name).join('، ') + ' — افتح المزامنة لاختيار النسخة، مفيش حاجة اتكتبت فوقها.'); } catch (e) {}
     }
     _cloudLastPush = Date.now();
-    await cloudSetMeta({ lastPushAt: new Date().toISOString(), lastPushedBy: _cloudDeviceId(), fileCount: n });
     _cloudRefreshLabel();
-    console.log('[cloud] pushed', n, 'files');
   } catch (e) {
     console.warn('cloud push failed', e);
+    // رجّع الملفات للانتظار عشان المحاولة الجاية تكملها
+    names.forEach(n => _cloudPending.add(n));
   } finally { _cloudPushing = false; }
 }
-async function cloudPullRemote(interactive) {
-  const cid = cloudClientId(); if (!cid) return { pulled: 0 };
+async function cloudPullRemote(interactive, choices) {
+  // مساعد قديم اتحدّث: بيبني خطة وينفّذ السحب بس (والاختيارات الصريحة للتعارض لو اتبعتت)
+  if (!cloudClientId()) return { pulled: 0, pushed: 0 };
   await cloudToken(!!interactive);
-  let n = 0;
-  for (const name of CLOUD_FILES) {
-    try {
-      const f = await cloudFindFile(name);
-      if (!f) continue;
-      _cloudFileIds[name] = f.id;
-      const data = await cloudDownloadFile(f.id);
-      _writeLocal(name, data); n++;
-    } catch (e) { console.warn('pull failed', name, e); }
-  }
-  try { localStorage.setItem('GANACHTI_LAST_CLOUD_PULL', new Date().toISOString()); } catch (e) {}
-  return { pulled: n };
+  const plan = await cloudBuildSyncPlan();
+  const res = await cloudApplySyncPlan(plan, choices || {}, { pullOnly: true });
+  return { pulled: res.pulled, pushed: res.pushed, plan: plan };
 }
 async function cloudPullThenPush() {
-  // On sign-in/start: if remote is newer than local, pull then reload; else push local.
+  // WP-7: خطة لكل ملف — ممنوع أي كتابة فوق نسخة متعارضة، والتعارض بيتعرض للمستخدم
   try {
-    const meta = await cloudGetMeta();
-    const localStamp = _localStamp();
-    const remoteStamp = (meta && (meta.lastPushAt || meta.updatedAt)) || '';
-    const localEmpty = !_readLocal('recipes.json') && !_readLocal('orders.json');
-    if (remoteStamp && (localEmpty || !localStamp || remoteStamp > localStamp)) {
-      const r = await cloudPullRemote(false);
-      if (r.pulled > 0) {
-        if (typeof loadAll === 'function') { await loadAll(); if (typeof renderAll === 'function') renderAll(); }
-        toast('✅ تم سحب أحدث نسخة من السحابة (' + r.pulled + ' ملف)', 'success');
-        return;
-      }
+    if (!cloudClientId()) return;
+    if (!cloudSignedIn()) { try { await cloudToken(false); } catch (e) { return; } }
+    const plan = await cloudBuildSyncPlan();
+    const conflicts = plan.filter(p => p.action === 'conflict');
+    if (conflicts.length) {
+      STATE._cloudConflicts = conflicts.map(p => p.name);
+      toast('☁️ تعارض مزامنة في ' + conflicts.length + ' ملف — اختر النسخة لكل ملف (مفيش حاجة اتكتبت فوقها)', 'warning');
+      showCloudConflictModal(plan);
+      return { conflict: true, plan: plan };
     }
-    // local is newer or same: push it
-    await cloudPushPending(true);
+    const res = await cloudApplySyncPlan(plan, {});
+    if (res.pulled > 0) {
+      if (typeof loadAll === 'function') { await loadAll(); if (typeof renderAll === 'function') renderAll(); }
+      toast('✅ اتسحبت نسخة السحابة (' + res.pulled + ' ملف) واترفع ' + res.pushed + ' ملف', 'success');
+    } else if (res.pushed > 0) {
+      toast('✅ اترفع ' + res.pushed + ' ملف للسحابة', 'success');
+    }
+    STATE._cloudConflicts = [];
+    return res;
   } catch (e) { console.warn('cloudPullThenPush', e); }
 }
-
 async function cloudBackupNow() {
   if (!cloudClientId()) { cloudSignIn(); return; }
   toast('☁️ جاري رفع البيانات للسحابة...', 'info');
   try {
     await cloudEnsureToken(true);
+    const st = _cloudSyncState();
+    const filesMeta = {};
     let n = 0;
     for (const name of CLOUD_FILES) {
       const val = _readLocal(name) !== undefined ? _readLocal(name) : await readJSON(name, null);
       if (val == null) continue;
-      const ex = _cloudFileIds[name] || await cloudFindFile(name);
-      const up = await cloudUpload(name, val, ex ? ex.id : null);
+      const ex = _cloudFileIds[name] ? { id: _cloudFileIds[name] } : await cloudFindFile(name);
+      const up = await cloudUpload(name, val, ex && ex.id ? ex.id : null);
       if (up && up.id) _cloudFileIds[name] = up.id;
+      const h = await _cloudHash(val);
+      const at = new Date().toISOString();
+      filesMeta[name] = { hash: h, at: at, deviceId: _cloudDeviceId() };
+      st.files[name] = { baseHash: h, localAt: at, remoteHash: h };
       n++;
     }
-    await cloudSetMeta({ lastPushAt: new Date().toISOString(), lastPushedBy: _cloudDeviceId(), fileCount: n });
+    _saveCloudSyncState(st);
+    await cloudSetMeta({ schema: 2, files: filesMeta, lastPushAt: new Date().toISOString(), lastPushedBy: _cloudDeviceId(), fileCount: n });
+    STATE._cloudConflicts = [];
     toast('✅ تم رفع ' + n + ' ملف للسحابة', 'success');
     _cloudRefreshLabel();
-    if (typeof auditLog === 'function') auditLog('cloud.backup', 'رفع ' + n + ' ملف لـ Google Drive appData');
+    if (typeof auditLog === 'function') auditLog('cloud.backup', 'رفع يدوي ' + n + ' ملف لـ Google Drive appData');
   } catch (e) { toast('فشل الرفع: ' + e.message, 'danger'); console.warn(e); }
 }
 async function cloudRestoreNow() {
   if (!cloudClientId()) { cloudSignIn(); return; }
-  if (!confirm('استرجاع أحدث نسخة من السحابة؟ ده هيستبدل البيانات الحالية على الجهاز ده.')) return;
-  toast('☁️ جاري التنزيل من السحابة...', 'info');
+  toast('☁️ جاري تجهيز معاينة السحابة...', 'info');
   try {
     await cloudEnsureToken(true);
-    const r = await cloudPullRemote(true);
-    await loadAll();
-    renderAll();
-    toast('✅ تم استرجاع ' + r.pulled + ' ملف من السحابة', 'success');
-    _cloudRefreshLabel();
-    if (typeof auditLog === 'function') auditLog('cloud.restore', 'تنزيل ' + r.pulled + ' ملف من Google Drive appData');
-  } catch (e) { toast('فشل التنزيل: ' + e.message, 'danger'); console.warn(e); }
+    const plan = await cloudBuildSyncPlan();
+    const rows = plan.filter(p => p.remoteExists);
+    if (!rows.length) { toast('مفيش بيانات في السحابة لسه', 'warning'); return; }
+    const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">دي مقارنة قبل/بعد — الاسترجاع هيستبدل الملفات اللي تحت بنسخة السحابة. <strong>قبل أي استبدال بيتحفظ لقطة محلية من بيانات جهازك الحالي</strong> عشان ترجع لها لو لزم. الملفات اللي مش موجودة في السحابة هتفضل زي ما هي على الجهاز.</div>
+    <div style="overflow:auto;"><table class="pro-table" style="margin-bottom:0;"><thead><tr><th>الملف</th><th>جهازك دلوقتي</th><th>السحابة</th><th>الحالة</th></tr></thead><tbody>
+    ${plan.map(p => `<tr>
+      <td dir="ltr" style="text-align:left;font-weight:700;">${esc(p.name)}</td>
+      <td>${p.localPresent ? esc(p.localCount) : '— مش موجود —'}</td>
+      <td>${p.remoteExists ? esc(p.remoteCount) : '— مش موجود في السحابة —'}</td>
+      <td>${p.action === 'same' ? '✅ متطابق' : p.remoteExists ? 'هيتستبدل من السحابة' : 'هيتسيب زي ما هو'}</td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+    openModal('☁️ معاينة الاسترجاع من السحابة', body, async () => {
+      const choices = {};
+      plan.forEach(p => { if (p.remoteExists) choices[p.name] = 'remote'; });
+      const res = await cloudApplySyncPlan(plan, choices, { restoreMode: true });
+      await loadAll();
+      renderAll();
+      toast('✅ تم الاسترجاع من السحابة (' + res.pulled + ' ملف) — اللقطة المحلية قبل الاسترجاع محفوظة في التخزين', 'success');
+      _cloudRefreshLabel();
+      try { await auditLog('cloud.restore', 'استرجاع بمعاينة من Google Drive appData — ' + res.pulled + ' ملف', { pulled: res.pulled }); } catch (e) {}
+      return true;
+    });
+  } catch (e) { toast('فشل تجهيز الاسترجاع: ' + e.message, 'danger'); console.warn(e); }
 }
-async function cloudSyncNow() {
+async function cloudSyncNow(opts) {
+  opts = opts || {};
   if (!cloudClientId()) { cloudSignIn(); return; }
-  toast('☁️ جاري المزامنة...', 'info');
+  if (!opts.quiet) toast('☁️ جاري المزامنة...', 'info');
   try {
-    await cloudEnsureToken(true);
-    await cloudPullThenPush();
-    await cloudPushPending(true);
-    toast('✅ تمت المزامنة', 'success');
+    await cloudEnsureToken(opts.interactive !== false);
+    const plan = await cloudBuildSyncPlan();
+    const conflicts = plan.filter(p => p.action === 'conflict');
+    if (conflicts.length) {
+      STATE._cloudConflicts = conflicts.map(p => p.name);
+      toast('☁️ تعارض مزامنة في ' + conflicts.length + ' ملف — اختر النسخة لكل ملف (مفيش حاجة اتكتبت فوقها)', 'warning');
+      showCloudConflictModal(plan);
+      return { conflict: true, plan: plan };
+    }
+    const res = await cloudApplySyncPlan(plan, {});
+    if (res.pulled > 0) { await loadAll(); renderAll(); }
+    STATE._cloudConflicts = [];
+    if (!opts.quiet) toast('✅ تمت المزامنة — اترفع ' + res.pushed + ' واتنزل ' + res.pulled + ' ملف', 'success');
     _cloudRefreshLabel();
-  } catch (e) { toast('فشل المزامنة: ' + e.message, 'danger'); }
+    return res;
+  } catch (e) {
+    if (!opts.quiet) toast('فشل المزامنة: ' + e.message, 'danger');
+    console.warn('cloudSyncNow', e);
+    return { error: e.message };
+  }
 }
 // Auto-try silent sign-in on load when previously connected
 async function cloudAutoStart() {
@@ -15509,7 +15762,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-31a';
+  const APP_BUILD = '2026-12-31b';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -15526,7 +15779,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31a — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31b — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
