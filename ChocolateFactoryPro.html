@@ -4877,9 +4877,9 @@ function currentUser() { ensureProDb(); return STATE.proDb.users.find(u => u.id 
 function userRoleLabel(role) { return { admin: 'مدير النظام', engineer: 'مهندس إنتاج', storekeeper: 'أمين مخزن', operator: 'مشرف إنتاج', viewer: 'مشاهد' }[role] || role || ''; }
 const PRO_PERMISSIONS = {
   admin: ['*'],
-  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit'],
+  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits'],
   storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'cleaning.edit', 'finished.dispatch', 'sales.deliver', 'order.print', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
-  operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit'],
+  operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit', 'qc.record'],
   viewer: ['recipe.view', 'order.print', 'finished.view'],
 };
 function canDo(action) { const u = currentUser(); if (!u) return false; const perms = PRO_PERMISSIONS[u.role] || []; return perms.includes('*') || perms.includes(action); }
@@ -5269,6 +5269,12 @@ function createReceipt(data) {
   if (!material) throw new Error('اختر اسم الخامة');
   if (!(qty > 0)) throw new Error('كمية الاستلام لازم تكون أكبر من صفر');
   const date = data.date || proToday();
+  let expiryDate = data.expiryDate ? String(data.expiryDate) : '', expiryEstimated = false;
+  if (expiryDate && expiryDate <= String(date)) throw new Error('تاريخ صلاحية اللوت لازم يكون بعد تاريخ الاستلام (' + date + ') — راجع التاريخ');
+  if (!expiryDate) {
+    expiryDate = proAddDays(date, Number(STATE.proDb.settings.defaultLotShelfDays) || 365);
+    expiryEstimated = true;
+  }
   const existing = ensureInventoryMaterial(material);
   const unit = data.unit || (existing && existing.unit) || 'كجم';
   const mat = ensureInventoryMaterial(material, unit, data.price);
@@ -5277,7 +5283,7 @@ function createReceipt(data) {
   const lot = {
     id: proUid('lot'), code, material: mat.name, unit: mat.unit || unit,
     supplier: data.supplier || '', invoiceNo: data.invoiceNo || '', date,
-    expiryDate: data.expiryDate || '', location: data.location || '',
+    expiryDate, expiryEstimated: expiryEstimated || undefined, location: data.location || '',
     qtyReceived: proRound(qty), qtyRemaining: proRound(qty),
     price: Number(data.price) || Number(mat.price) || 0,
     coa: data.coa || '', note: data.note || '',
@@ -5297,7 +5303,7 @@ function allocateLotsFEFO(material, qtyKg) {
     .sort((a, b) => {
       const xa = isLotExpired(a) ? 1 : 0, xb = isLotExpired(b) ? 1 : 0;
       if (xa !== xb) return xa - xb;
-      const ea = a.expiryDate || '9999-12-31', eb = b.expiryDate || '9999-12-31';
+      const ea = a.expiryDate || '0000-01-01', eb = b.expiryDate || '0000-01-01'; // لوتات قديمة من غير تاريخ بتتقدم أولًا عشان متتخبيش في الآخر
       return ea < eb ? -1 : ea > eb ? 1 : String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     });
   for (const lot of lots) {
@@ -5689,13 +5695,23 @@ function createFinishedFromBatch(batch, data) {
   const kg = Math.max(0, Number(data.producedKg) || 0);
   if (!(jars > 0 || kg > 0)) return null;
   const productionDate = data.productionDate || batch.date || proToday();
+  const fam = qcFamilyOf(batch);
+  const shelf = shelfLifeForFamily(fam);
+  const computedExpiry = proAddDays(productionDate, shelf);
+  let expiryDate = computedExpiry, expiryClamped = false;
+  if (data.expiryDate) {
+    if (String(data.expiryDate) <= computedExpiry) expiryDate = String(data.expiryDate);
+    else { expiryDate = computedExpiry; expiryClamped = true; }
+  }
+  const qcNow = (typeof batchQc === 'function') ? batchQc(batch) : null;
   const f = {
     id: proUid('fin'), code: data.finishedCode || batch.lotCode || batch.code || proUid('LOT'),
     product: batch.recipeName || data.product || '', recipeId: batch.recipeId || '', recipeCode: data.recipeCode || '',
     orderId: batch.orderId || '', orderNumber: batch.orderNumber || '', batchId: batch.id || '',
-    productionDate, expiryDate: data.expiryDate || proAddDays(productionDate, Number(STATE.proDb.settings.shelfLifeDays) || 365),
+    productionDate, expiryDate, expiryClamped: expiryClamped || undefined, shelfLifeDays: shelf, family: fam,
     totalJars: jars, qtyRemainingJars: jars, totalKg: proRound(kg), jarSize: data.jarSize || '',
-    unit: data.unit || 'كجم', status: 'متاح', location: data.location || '', createdAt: nowISO(), createdBy: currentUser() ? currentUser().name : '',
+    unit: data.unit || 'كجم', status: 'محجوز', holdReason: qcHoldReason(qcNow, batch), qcVerdict: qcNow ? qcNow.verdict : '',
+    releasedBy: '', releasedAt: '', location: data.location || '', createdAt: nowISO(), createdBy: currentUser() ? currentUser().name : '',
   };
   STATE.proDb.finished.push(f);
   return f;
@@ -5705,6 +5721,8 @@ function dispatchFinished(finishedId, data) {
   const f = STATE.proDb.finished.find(x => x.id === finishedId);
   if (!f) throw new Error('التشغيلة غير موجودة');
   if (f.status === 'ملغي') throw new Error('التشغيلة ملغية');
+  if (f.status === 'محجوز') throw new Error('المنتج محجوز لحد الإفراج — أفرج عنه الأول. السبب: ' + (f.holdReason || 'حكم الجودة غير مكتمل'));
+  if (!['متاح', 'متاح (جزئي)', ''].includes(f.status || '')) throw new Error('حالة المنتج لا تسمح بالشحن: ' + f.status);
   const qty = Number(data.qtyJars) || 0;
   if (!(qty > 0)) throw new Error('كمية الشحن لازم تكون أكبر من صفر');
   if (qty > (Number(f.qtyRemainingJars) || 0) + 1e-9) throw new Error('الكمية المطلوبة أكبر من المتاح (' + f.qtyRemainingJars + ')');
@@ -5720,16 +5738,197 @@ function dispatchFinished(finishedId, data) {
 }
 
 function qcSettings() { try { ensureProDb(); } catch (e) {} const s = (STATE.proDb && STATE.proDb.settings) || {}; const tol = Math.max(0.1, Number(s.qcTolerancePct) || 5); const crit = Math.max(tol, Number(s.qcCriticalPct) || 10); return { tol, crit }; }
+// ============== WP-5 الجودة الحقيقية: عائلات وحدود قياس وصلاحية ==============
+const QC_FAMILY_LABELS = { jam: 'مربى', halawa: 'حلاوة', spread: 'سبريد', choc: 'شوكولاتة', powder: 'بودر', drink: 'مشروبات', other: 'أخرى' };
+const QC_LIMIT_DEFAULTS = {
+  jam:    { phMin: 2.8, phMax: 3.8, brixMin: 28, awMax: 0.94, shelfLifeDays: 180 },
+  halawa: { moistureMax: 1.5, finenessMax: 100, shelfLifeDays: 365 },
+  spread: { moistureMax: 2, finenessMax: 80, shelfLifeDays: 365 },
+  choc:   { moistureMax: 1.5, finenessMax: 50, shelfLifeDays: 365 },
+  powder: { moistureMax: 5, shelfLifeDays: 365 },
+  drink:  { shelfLifeDays: 365 },
+  other:  { moistureMax: 2, finenessMax: 80, shelfLifeDays: 365 },
+};
+function qcLimits() {
+  let saved = {};
+  try { ensureProDb(); saved = (STATE.proDb.settings && STATE.proDb.settings.qcLimits) || {}; } catch (e) {}
+  const out = {};
+  Object.keys(QC_LIMIT_DEFAULTS).forEach(fam => {
+    out[fam] = {};
+    Object.keys(QC_LIMIT_DEFAULTS[fam]).forEach(k => {
+      const v = saved && saved[fam] ? Number(saved[fam][k]) : NaN;
+      out[fam][k] = isFinite(v) && v >= 0 ? v : QC_LIMIT_DEFAULTS[fam][k];
+    });
+  });
+  return out;
+}
+function qcFamilyOf(x) {
+  let name = '', cat = '', type = '', rid = '';
+  if (typeof x === 'string') name = x;
+  else if (x && typeof x === 'object') {
+    name = String(x.recipeName || x.name || x.product || '');
+    cat = String(x.category || ''); type = String(x.type || '');
+    rid = String(x.recipeId || x.recipe_id || x.id || '');
+    if ((!cat || !type) && rid) {
+      const r = ((STATE.recipes && STATE.recipes.recipes) || []).find(rr => rr.id === rid);
+      if (r) { name = (name + ' ' + (r.name || '')).trim(); cat = cat || String(r.category || ''); type = type || String(r.type || ''); }
+    }
+  }
+  const txt = (name + ' ' + cat).trim();
+  if (cat === 'مربى' || /مرب[ىي]/.test(txt)) return 'jam';
+  if (cat === 'حلاوة' || /حلاو/.test(txt)) return 'halawa';
+  let kind = '';
+  try { kind = inferRecipeKind({ name: name, category: cat, type: type }); } catch (e) {}
+  if (kind === 'بودر' || /^بودر/.test(name)) return 'powder';
+  if (kind === 'مشروب' || cat === 'مشروبات') return 'drink';
+  if (kind === 'سبريد' || /سبريد|اسبريد/.test(name)) return 'spread';
+  return 'choc';
+}
+function qcParamsForFamily(fam) {
+  const moisture = { key: 'moisture', label: 'الرطوبة', unit: '%', maxKey: 'moistureMax' };
+  const fineness = { key: 'fineness', label: 'النعومة (مقاس الحبيبة)', unit: 'µm', maxKey: 'finenessMax' };
+  switch (fam) {
+    case 'jam': return [
+      { key: 'ph', label: 'pH', unit: '', minKey: 'phMin', maxKey: 'phMax' },
+      { key: 'brix', label: 'Brix — مواد صلبة ذائبة', unit: '°Bx', minKey: 'brixMin' },
+      { key: 'aw', label: 'النشاط المائي aw', unit: '', maxKey: 'awMax' },
+    ];
+    case 'halawa': return [moisture, fineness];
+    case 'spread': return [moisture, fineness];
+    case 'choc': return [moisture, fineness];
+    case 'powder': return [moisture];
+    case 'drink': return [];
+    default: return [moisture, fineness];
+  }
+}
+function shelfLifeForFamily(fam) {
+  const d = Number((qcLimits()[fam] || {}).shelfLifeDays);
+  return isFinite(d) && d > 0 ? Math.round(d) : 365;
+}
+function _qcLimitText(min, max) {
+  if (min != null && max != null) return min + ' – ' + max;
+  if (min != null) return '≥ ' + min;
+  if (max != null) return '≤ ' + max;
+  return '—';
+}
+function evaluateMeasurements(b) {
+  const fam = qcFamilyOf(b || {});
+  const defs = qcParamsForFamily(fam);
+  const lim = qcLimits()[fam] || {};
+  const meas = (b && b.measurements && typeof b.measurements === 'object') ? b.measurements : null;
+  const legacy = !meas;
+  const params = defs.map(d => {
+    const m = meas ? meas[d.key] : null;
+    const v = (m && isFinite(Number(m.value))) ? Number(m.value) : null;
+    const min = d.minKey ? Number(lim[d.minKey]) : null;
+    const max = d.maxKey ? Number(lim[d.maxKey]) : null;
+    const pass = v == null ? null : (((min == null || isNaN(min)) || v >= min) && ((max == null || isNaN(max)) || v <= max));
+    return { key: d.key, label: d.label, unit: d.unit || '', value: v, min: (min == null || isNaN(min)) ? null : min, max: (max == null || isNaN(max)) ? null : max, pass: pass, has: v != null, by: m ? (m.by || '') : '', at: m ? (m.at || '') : '' };
+  });
+  const fails = params.filter(p => p.pass === false).map(p => p.label + ' = ' + p.value + ' ' + p.unit + ' (الحد ' + _qcLimitText(p.min, p.max) + ')');
+  const missing = legacy ? [] : params.filter(p => !p.has).map(p => p.label);
+  const status = legacy ? 'legacy' : (fails.length ? 'fail' : (missing.length ? 'incomplete' : 'pass'));
+  return { family: fam, params: params, fails: fails, missing: missing, status: status, legacy: legacy };
+}
+function isAllergyBatch(b) {
+  if (!b) return false;
+  const r = ((STATE.recipes && STATE.recipes.recipes) || []).find(x => x.id === (b.recipeId || b.recipe_id));
+  if (r) return r.category === 'حساسية';
+  return /حساسي/.test(String(b.recipeName || '')) && !/حلاو/.test(String(b.recipeName || ''));
+}
+function qcHoldReason(qc, batch) {
+  if (!qc) return 'بانتظار حكم الجودة';
+  if (batch && isAllergyBatch(batch) && !batch.allergenLogId) return 'سجل تشغيل الحساسية غير مربوط بهذه التشغيلة';
+  if (qc.measurementStatus === 'fail') return 'قياسات خارج الحدود: ' + (qc.measurementFails || []).join('؛ ');
+  if (qc.measurementStatus === 'incomplete') return 'قياسات ناقصة: ' + (qc.missingMeasurements || []).join('، ');
+  if (qc.status === 'critical') return 'انحراف وزن حرج' + (qc.worst ? ' في ' + qc.worst.material + ' (' + qc.worst.pct + '%)' : '');
+  return 'بانتظار الإفراج بعد مراجعة الجودة';
+}
+function qcReleaseBlockers(finished, batch) {
+  const out = [];
+  if (!batch) return ['لا توجد تشغيلة مرتبطة بالمنتج'];
+  const q = batchQc(batch);
+  if (q.measurementStatus === 'fail') (q.measurementFails || []).forEach(x => out.push('قياس خارج الحد: ' + x));
+  else if (q.measurementStatus === 'incomplete') out.push('قياسات ناقصة: ' + (q.missingMeasurements || []).join('، '));
+  if (q.status === 'critical' && q.measurementStatus !== 'fail') out.push('انحراف وزن حرج' + (q.worst ? ': ' + q.worst.material + ' (' + q.worst.pct + '%)' : ''));
+  if (isAllergyBatch(batch) && !batch.allergenLogId) out.push('سجل تشغيل الحساسية غير مربوط بهذه التشغيلة — اربطه من تفاصيل التشغيلة');
+  if (finished && finished.expiryDate && String(finished.expiryDate) < proToday()) out.push('المنتج منتهي الصلاحية (' + finished.expiryDate + ')');
+  return out;
+}
+function normalizeMeasurementsInput(input) {
+  const out = {};
+  let u = null;
+  try { u = currentUser(); } catch (e) {}
+  Object.keys(input || {}).forEach(k => {
+    const raw = input[k];
+    const v = Number(raw && typeof raw === 'object' ? raw.value : raw);
+    if (isFinite(v)) out[k] = { value: v, by: u ? u.name : '', byId: STATE.currentUserId || '', at: nowISO() };
+  });
+  return out;
+}
 function batchQc(b) {
   if (!b) return null;
-  if (b.qc && b.qc.status) return b.qc;
   const q = qcSettings();
   const breaches = [];
   (b.ingredients || []).forEach(ing => { const p = Number(ing.variancePct) || 0; if ((Number(ing.planned) || 0) > 0 && Math.abs(p) > q.tol) breaches.push({ material: ing.material || ing.sourceMaterial || '', pct: proRound(p, 2) }); });
   breaches.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct));
   const worst = breaches[0] || null;
-  return { tolerancePct: q.tol, criticalPct: q.crit, status: !worst ? 'ok' : (Math.abs(worst.pct) > q.crit ? 'critical' : 'warning'), worst, breaches };
+  const m = evaluateMeasurements(b);
+  let status, verdict, reason = '';
+  if (m.status === 'fail') { status = 'critical'; verdict = 'fail'; reason = m.fails[0] || ''; }
+  else if (worst && Math.abs(worst.pct) > q.crit) { status = 'critical'; verdict = 'fail'; reason = 'انحراف وزن حرج في ' + worst.material + ' (' + worst.pct + '%)'; }
+  else if (m.status === 'incomplete') { status = 'warning'; verdict = 'incomplete'; reason = 'قياسات ناقصة: ' + m.missing.join('، '); }
+  else if (worst) { status = 'warning'; verdict = 'pass'; reason = 'انحراف وزن في ' + worst.material + ' (' + worst.pct + '%)'; }
+  else { status = 'ok'; verdict = 'pass'; }
+  return {
+    tolerancePct: q.tol, criticalPct: q.crit, status: status, verdict: verdict, reason: reason,
+    worst: worst, breaches: breaches,
+    family: m.family, measurementStatus: m.status, measurementFails: m.fails, missingMeasurements: m.missing,
+    measurements: m.params, legacyMeasurement: m.legacy, evaluatedAt: nowISO(),
+  };
 }
+async function recordBatchMeasurements(batchId, values) {
+  if (typeof requireDo === 'function' && !requireDo('qc.record')) return false;
+  ensureProDb();
+  const b = (STATE.proDb.batches || []).find(x => x.id === batchId);
+  if (!b) { toast('التشغيلة غير موجودة', 'danger'); return false; }
+  const before = _deepCloneCfp(b.measurements && typeof b.measurements === 'object' ? b.measurements : {});
+  if (!b.measurements || typeof b.measurements !== 'object') b.measurements = {};
+  const norm = normalizeMeasurementsInput(values || {});
+  Object.keys(norm).forEach(k => { b.measurements[k] = norm[k]; });
+  const q = batchQc(b);
+  b.qc = q;
+  await saveProDb();
+  try { await auditDiff('qc.measurements', 'تسجيل قياسات تشغيلة ' + (b.lotCode || b.code || '') + ' أمر #' + b.orderNumber + ' — حكم القياسات: ' + q.measurementStatus + (q.measurementFails.length ? ' (' + q.measurementFails.join('؛ ') + ')' : ''), { measurements: before }, { measurements: b.measurements }, { batchId: b.id, orderNumber: b.orderNumber }); } catch (e) {}
+  renderAll();
+  return q;
+}
+window.recordBatchMeasurements = recordBatchMeasurements;
+async function releaseFinished(finishedId) {
+  if (typeof requireDo === 'function' && !requireDo('finished.release')) return false;
+  ensureProDb();
+  const f = (STATE.proDb.finished || []).find(x => x.id === finishedId);
+  if (!f || f.status === 'ملغي') { toast('المنتج غير موجود أو ملغي', 'danger'); return false; }
+  if (f.status !== 'محجوز') { toast('المنتج مش محجوز — حالته: ' + (f.status || 'متاح'), 'warning'); return false; }
+  const batch = (STATE.proDb.batches || []).find(x => x.id === f.batchId) || null;
+  const blockers = qcReleaseBlockers(f, batch);
+  if (blockers.length) {
+    toast('⛔ ماينفعش الإفراج: ' + blockers.join('؛ '), 'danger');
+    try { await auditLog('finished.release.denied', 'محاولة إفراج مرفوضة للمنتج ' + f.code + ' (' + f.product + ') — ' + blockers.join('؛ '), { finishedId: f.id, code: f.code }); } catch (e) {}
+    return false;
+  }
+  if (!confirm('إفراج عن المنتج ' + f.code + ' (' + f.product + ') للشحن؟ صلاحية ' + (f.expiryDate || '—'))) return false;
+  const before = _deepCloneCfp(f);
+  const u = currentUser();
+  f.status = 'متاح';
+  f.releasedBy = u ? u.name : ''; f.releasedById = STATE.currentUserId || ''; f.releasedAt = nowISO(); f.holdReason = '';
+  await saveProDb();
+  try { await auditDiff('finished.release', 'إفراج عن المنتج ' + f.code + ' (' + f.product + ') للشحن — صلاحية ' + (f.expiryDate || '—'), before, f, { finishedId: f.id, code: f.code }); } catch (e) {}
+  renderAll();
+  toast('🔓 تم الإفراج عن ' + f.code + ' — جاهز للشحن', 'success');
+  return true;
+}
+window.releaseFinished = releaseFinished;
 function executedBatches(month) {
   const db = ensureProDb();
   return (db.batches || []).filter(b => b.status !== 'ملغي').filter(b => !month || String(b.date || b.productionDate || '').startsWith(month)).sort((x, y) => String(x.date || x.createdAt || '').localeCompare(String(y.date || y.createdAt || '')));
@@ -5786,7 +5985,12 @@ async function executeBatch(orderId, data) {
     wasteKg: proRound(Math.max(0, Number(data.wasteKg) || 0)), wasteReason: data.wasteReason || '', notes: data.notes || '',
     status: 'منجز فعليًا', createdBy: currentUser() ? currentUser().name : '', createdById: STATE.currentUserId || '', createdAt: nowISO(),
     ingredients: [], totals: {}, packaging: {}, finishedId: '',
+    measurements: normalizeMeasurementsInput(data.measurements), family: qcFamilyOf(r),
   };
+  try {
+    const _alList = ((STATE.quality && STATE.quality.allergens) || []).filter(a => a.orderId === o.id && a.allChecked);
+    if (_alList.length) batch.allergenLogId = _alList[_alList.length - 1].id;
+  } catch (e) {}
   const plannedCostMap = {};
   consumptionCostLines(planned).forEach(l => { plannedCostMap[l.material] = l.cost; plannedCostMap[l.sourceMaterial] = l.cost; });
   let totalPlanned = 0, totalActual = 0, plannedCost = 0, actualCost = 0;
@@ -5829,7 +6033,7 @@ async function executeBatch(orderId, data) {
   batch.qc = batchQc(batch);
   STATE.proDb.batches.push(batch);
   const fin = createFinishedFromBatch(batch, { jarsProduced: batch.jarsProduced, producedKg: batch.producedKg, expiryDate: data.expiryDate, jarSize, unit: batch.unit, product: batch.recipeName, recipeCode: batch.recipeCode });
-  if (fin) batch.finishedId = fin.id;
+  if (fin) { batch.finishedId = fin.id; batch.expiryDate = fin.expiryDate; batch.shelfLifeDays = fin.shelfLifeDays; }
   o.status = 'منجز'; o.updated_at = nowISO(); o.execution_batch_id = batch.id;
   if (!o.lot) o.lot = batch.lotCode;
   if (!o.batch) o.batch = batch.code;
@@ -5839,6 +6043,9 @@ async function executeBatch(orderId, data) {
   await auditLog('batch.execute', 'تنفيذ فعلي أمر #' + o.number + ' — لوت ' + batch.lotCode + '، فرق ' + batch.totals.variancePct + '%، هالك ' + batch.totals.wastePct + '%' + (batch.qc && batch.qc.status !== 'ok' ? '، ضبط جودة: ' + batch.qc.status : ''), { orderId: o.id, batchId: batch.id, lotCode: batch.lotCode });
   if (batch.qc && batch.qc.status === 'critical' && batch.qc.worst) toast('🚨 ضبط الجودة: انحراف حرج في «' + batch.qc.worst.material + '» (' + batch.qc.worst.pct + '%) — تجاوز الحد الحرج ' + batch.qc.criticalPct + '%', 'danger');
   else if (batch.qc && batch.qc.status === 'warning' && batch.qc.worst) toast('⚠️ ضبط الجودة: انحراف «' + batch.qc.worst.material + '» (' + batch.qc.worst.pct + '%) تجاوز حد القبول ' + batch.qc.tolerancePct + '%', 'warning');
+  if (batch.qc && batch.qc.measurementStatus === 'fail') toast('⛔ قياسات خارج الحدود: ' + (batch.qc.measurementFails || []).join('؛ ') + ' — المنتج محجوز وماينفعش إفراجه', 'danger');
+  else if (batch.qc && batch.qc.measurementStatus === 'incomplete') toast('⚠️ قياسات ناقصة (' + (batch.qc.missingMeasurements || []).join('، ') + ') — المنتج محجوز لحد استكمالها والإفراج', 'warning');
+  else if (fin) toast('🔒 المنتج النهائي محجوز — أفرج عنه من جدول المنتج النهائي بعد مراجعة الجودة', 'info');
   renderAll();
   return batch;
 }
@@ -5857,7 +6064,7 @@ function renderDashboard() {
     let outM = [], lowM = [];
     try { const st = computeInventoryStatus(); outM = st.materials.filter(m => !m.isUnmapped && m.remaining <= 0 && m.consumed > 0); lowM = st.materials.filter(m => !m.isUnmapped && m.remaining > 0 && m.remaining < 5); } catch (e) {}
     const db = ensureProDb();
-    const finJars = (db.finished || []).filter(f => f.status !== 'ملغي').reduce((s, f) => s + (Number(f.qtyRemainingJars) || 0), 0);
+    const finJars = (db.finished || []).filter(f => f.status !== 'ملغي' && f.status !== 'محجوز').reduce((s, f) => s + (Number(f.qtyRemainingJars) || 0), 0);
     const batches = db.batches || [];
     const expiredLots = (db.lots || []).filter(l => (Number(l.qtyRemaining) || 0) > 0 && isLotExpired(l));
     const recentOrders = orders.slice(-5).reverse();
@@ -11927,7 +12134,7 @@ function renderPro() {
   const sumProduced = validBatches.reduce((s, b) => s + (Number(b.producedKg) || 0), 0);
   const avgVariance = sumPlanned > 0 ? (sumActual - sumPlanned) / sumPlanned * 100 : 0;
   const avgWaste = sumProduced > 0 ? sumWaste / sumProduced * 100 : 0;
-  const finishedJars = db.finished.filter(f => f.status !== 'ملغي').reduce((s, f) => s + (Number(f.qtyRemainingJars) || 0), 0);
+  const finishedJars = db.finished.filter(f => f.status !== 'ملغي' && f.status !== 'محجوز').reduce((s, f) => s + (Number(f.qtyRemainingJars) || 0), 0);
   const dangerAlerts = negative.length + expiredLots.length;
   const bPro = document.getElementById('bPro');
   if (bPro) { bPro.textContent = dangerAlerts || (expiredLots.length + nearLots.length); bPro.style.background = dangerAlerts ? 'var(--danger)' : ''; }
@@ -12061,7 +12268,19 @@ function proFinishedTable(q) {
   ensureProDb();
   const arr = STATE.proDb.finished.filter(f => f.status !== 'ملغي' && proMatches(q, f)).slice(-40).reverse();
   const th = '<th>الكود</th><th>المنتج</th><th>أمر #</th><th>الصلاحية</th><th>برطمانات متاحة</th><th>الحالة</th><th>إجراء</th>';
-  const rows = arr.map(f => `<tr><td><strong dir="ltr">${esc(f.code)}</strong></td><td><strong>${esc(f.product)}</strong><div style="font-size:10.5px;color:var(--text-3);">إنتاج ${esc(f.productionDate || '')} • ${fmt(f.totalKg, 2)} ${esc(f.unit || '')}</div></td><td>#${esc(f.orderNumber || '')}</td><td>${proExpiryBadge(f.expiryDate, f.qtyRemainingJars)}</td><td><strong>${fmt(f.qtyRemainingJars, 0)}</strong> <span style="color:var(--text-3);">/ ${fmt(f.totalJars, 0)}</span></td><td>${esc(f.status || '')}</td><td>${(Number(f.qtyRemainingJars) || 0) > 0 && canDo('finished.dispatch') ? `<button class="btn primary sm" onclick="dispatchFinishedPrompt('${f.id}')">🚚 شحن</button>` : '—'}</td></tr>`).join('');
+  const rows = arr.map(f => {
+    const _fb = (STATE.proDb.batches || []).find(x => x.id === f.batchId) || null;
+    const _held = f.status === 'محجوز';
+    const _blockers = _held ? qcReleaseBlockers(f, _fb) : [];
+    const _stCell = esc(f.status || '')
+      + (f.expiryClamped ? '<div style="font-size:10.5px;color:var(--warning);">⏰ الصلاحية اتظبطت على حد العائلة</div>' : '')
+      + (_held ? '<div style="font-size:10.5px;color:var(--warning);font-weight:700;">🔒 ' + esc(_blockers.length ? _blockers.join('؛ ') : (f.holdReason || 'بانتظار الإفراج')) + '</div>' : '')
+      + (f.releasedBy ? '<div style="font-size:10.5px;color:var(--text-3);">أُفرج بواسطة ' + esc(f.releasedBy) + '</div>' : '');
+    const _act = _held
+      ? `<button class="btn success sm" onclick="releaseFinished('${f.id}')" ${canDo('finished.release') ? '' : 'disabled title="الإفراج للمدير/المهندس فقط"'}>🔓 إفراج</button> <button class="btn ghost sm" onclick="openBatchDetails('${f.batchId}')">👁️ التشغيلة</button>`
+      : ((Number(f.qtyRemainingJars) || 0) > 0 && canDo('finished.dispatch') ? `<button class="btn primary sm" onclick="dispatchFinishedPrompt('${f.id}')">🚚 شحن</button>` : '—');
+    return `<tr><td><strong dir="ltr">${esc(f.code)}</strong></td><td><strong>${esc(f.product)}</strong><div style="font-size:10.5px;color:var(--text-3);">إنتاج ${esc(f.productionDate || '')} • ${fmt(f.totalKg, 2)} ${esc(f.unit || '')}</div></td><td>#${esc(f.orderNumber || '')}</td><td>${proExpiryBadge(f.expiryDate, f.qtyRemainingJars)}</td><td><strong>${fmt(f.qtyRemainingJars, 0)}</strong> <span style="color:var(--text-3);">/ ${fmt(f.totalJars, 0)}</span></td><td>${_stCell}</td><td>${_act}</td></tr>`;
+  }).join('');
   return '<span id="proFinishedTitle"></span>' + proTableWrap('🍫 المنتج النهائي (تشغيلات جاهزة للشحن)', th, rows, 'لا يوجد منتج نهائي بعد. بيظهر تلقائيًا بعد تنفيذ أول تشغيلة فعلية.');
 }
 function proShipmentsTable(q) {
@@ -12176,6 +12395,10 @@ function openBatchExecution(orderId) {
   let workerNames = [];
   try { workerNames = (typeof _getAllWorkers === 'function' ? _getAllWorkers() : []).map(w => w.name).filter(Boolean); } catch (e) {}
   const lotAvail = mat => STATE.proDb.lots.filter(l => materialKey(l.material) === materialKey(mat)).reduce((s, l) => s + (Number(l.qtyRemaining) || 0), 0);
+  const _fam = qcFamilyOf(r);
+  const _famDefs = qcParamsForFamily(_fam);
+  const _famLim = qcLimits()[_fam] || {};
+  const _shelf = shelfLifeForFamily(_fam);
   const body = `
     ${existing ? '<div style="background:var(--warning-soft);border:1px solid var(--warning);color:var(--warning);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;font-weight:700;">⚠️ يوجد تنفيذ سابق: ' + esc(existing.lotCode || existing.code || '') + ' — فعّل «استبدال» تحت لو عاوز تعدّله (هيرجع اللوتات ويعيد الحساب).</div>' : ''}
     <div style="font-size:13px;margin-bottom:10px;"><strong>أمر #${esc(o.number)}</strong> — ${esc(r.name)} • المخطط: <strong>${fmt(o.quantity, 1)} ${esc(o.unit || '')}</strong> • LOT: <strong dir="ltr">${esc(o.lot || '—')}</strong></div>
@@ -12190,10 +12413,14 @@ function openBatchExecution(orderId) {
       <div><label>برطمانات منتجة ${jarSizeDefault ? '(' + esc(jarSizeDefault) + 'g)' : ''}</label><input id="beJars" type="number" step="1" min="0" value="${jarsDefault}"></div>
       <div><label>هالك التشغيلة (كجم)</label><input id="beWaste" type="number" step="0.001" min="0" value="0"></div>
       <div><label>سبب الهالك</label><input id="beWasteReason" placeholder="Required لو الهالك أكبر من صفر"></div>
-      <div><label>صلاحية المنتج النهائي</label><input id="beExpiry" type="date" value="${proAddDays(proToday(), Number(ensureProDb().settings.shelfLifeDays) || 365)}"></div>
+      <div><label>صلاحية المنتج النهائي (${esc(QC_FAMILY_LABELS[_fam] || _fam)} — ${_shelf} يوم من تاريخ الإنتاج)</label><input id="beExpiry" type="date" value="${proAddDays(o.date || proToday(), _shelf)}"></div>
       <div><label>ملاحظات</label><input id="beNotes" placeholder="أي ملاحظة تشغيل"></div>
       ${existing ? '<label style="display:flex;gap:8px;align-items:center;font-weight:700;"><input id="beReplace" type="checkbox" style="width:auto;"> استبدال التنفيذ السابق</label>' : ''}
     </div>
+    ${_famDefs.length ? `<div style="font-weight:800;margin-bottom:6px;font-size:13px;">🧪 قياسات الجودة (${esc(QC_FAMILY_LABELS[_fam] || _fam)}) — اتسجلت باسمك وبتحكم الإفراج:</div>
+    <div class="pro-form-grid" style="margin-bottom:12px;">
+      ${_famDefs.map(d => `<div><label>${esc(d.label)} ${d.unit ? '(' + esc(d.unit) + ')' : ''} — الحد ${esc(_qcLimitText(d.minKey ? Number(_famLim[d.minKey]) : null, d.maxKey ? Number(_famLim[d.maxKey]) : null))}</label><input id="beM_${d.key}" type="number" step="0.01" min="0" placeholder="اختياري دلوقتي — بس من غيره المنتج هيتحجز"></div>`).join('')}
+    </div>` : ''}
     <div style="font-weight:800;margin-bottom:6px;font-size:13px;">الوزن الفعلي للخامات (المخطط محسوب تلقائيًا من التركيبة):</div>
     <div style="overflow:auto;"><table class="pro-table" style="margin-bottom:0;"><thead><tr><th>الخامة</th><th>مخطط كجم</th><th>فعلي كجم</th><th>فرق</th><th>متاح في لوتات FEFO</th></tr></thead><tbody>
       ${mats.map((mat, idx) => { const p = Number(planned[mat]) || 0; const av = lotAvail(mat); return `<tr><td><strong>${esc(mat.replace('❓ ', ''))}</strong>${mat.startsWith('❓') ? ' <span style="color:var(--warning);font-size:10px;">(غير مربوطة بالجرد)</span>' : ''}</td><td>${fmt(p, 3)}</td><td><input class="ba-actual" data-idx="${idx}" type="number" step="0.001" min="0" value="${p}" style="width:130px;padding:6px 8px;border-radius:7px;background:var(--bg-2);border:1px solid var(--border);color:var(--text);"></td><td class="ba-var" data-idx="${idx}" style="font-weight:800;">0</td><td>${av > 0 ? fmt(av, 3) + ' كجم' : '<span style="color:var(--warning);">بدون لوتات</span>'}</td></tr>`; }).join('')}
@@ -12214,6 +12441,7 @@ function openBatchExecution(orderId) {
       shift: document.getElementById('beShift').value, date: document.getElementById('beDate').value || proToday(), productionDate: document.getElementById('beDate').value || proToday(),
       startAt: document.getElementById('beStart').value, endAt: document.getElementById('beEnd').value,
       expiryDate: document.getElementById('beExpiry').value, notes: document.getElementById('beNotes').value.trim(),
+      measurements: Object.fromEntries(_famDefs.map(d => [d.key, document.getElementById('beM_' + d.key)?.value]).filter(([, v]) => v !== '' && v != null)),
       replace: !!(document.getElementById('beReplace')?.checked),
     });
     toast('✅ تم تسجيل التشغيلة ' + batch.lotCode + ' — فرق ' + batch.totals.variancePct + '% وهالك ' + batch.totals.wastePct + '%', 'success');
@@ -12228,10 +12456,44 @@ function openBatchExecution(orderId) {
     inp.addEventListener('input', upd); upd();
   });
 }
+function saveBatchMeasurementsFromDetails(batchId) {
+  const b = (STATE.proDb.batches || []).find(x => x.id === batchId); if (!b) return;
+  const q = batchQc(b);
+  const vals = {};
+  (q.measurements || []).forEach(p => { const el = document.getElementById('bdm_' + p.key); if (el && el.value !== '') vals[p.key] = el.value; });
+  recordBatchMeasurements(batchId, vals).then(qq => {
+    if (qq) {
+      if (qq.measurementStatus === 'pass') toast('✅ القياسات كاملة وداخل الحدود — التشغيلة جاهزة للإفراج من جدول المنتج النهائي', 'success');
+      else if (qq.measurementStatus === 'fail') toast('⛔ لسه في قياس خارج الحدود: ' + (qq.measurementFails || []).join('؛ '), 'danger');
+      else toast('⚠️ لسه ناقص: ' + (qq.missingMeasurements || []).join('، '), 'warning');
+    }
+  });
+}
+window.saveBatchMeasurementsFromDetails = saveBatchMeasurementsFromDetails;
+async function linkLatestAllergenToBatch(batchId) {
+  ensureProDb();
+  const b = (STATE.proDb.batches || []).find(x => x.id === batchId); if (!b) return;
+  const cand = (((STATE.quality && STATE.quality.allergens) || []).filter(a => a.orderId === b.orderId && a.allChecked)).sort((x, y) => String(y.datetime || '').localeCompare(String(x.datetime || '')));
+  if (!cand.length) { toast('مفيش سجل حساسية مكتمل مربوط بالأمر #' + b.orderNumber + ' — سجّله الأول من تبويب الجودة واربطه بالأمر', 'danger'); return; }
+  b.allergenLogId = cand[0].id;
+  await saveProDb();
+  try { await auditLog('allergen.link', 'ربط سجل الحساسية ' + cand[0].id + ' بتشغيلة ' + (b.lotCode || b.code || '') + ' أمر #' + b.orderNumber, { batchId: b.id, allergenLogId: cand[0].id }); } catch (e) {}
+  renderAll();
+  toast('🔗 اتربط سجل الحساسية بالتشغيلة', 'success');
+}
+window.linkLatestAllergenToBatch = linkLatestAllergenToBatch;
 function openBatchDetails(batchId) {
   ensureProDb();
   const b = STATE.proDb.batches.find(x => x.id === batchId); if (!b) return;
   const fin = STATE.proDb.finished.find(f => f.id === b.finishedId);
+  const _qcNow = batchQc(b);
+  const _mRows = ((_qcNow && _qcNow.measurements) || []).map(p => {
+    const limTxt = _qcLimitText(p.min, p.max);
+    const st = !p.has ? '<span style="color:var(--warning);font-weight:700;">⚠️ ناقصة</span>' : (p.pass ? '<span style="color:var(--success);font-weight:700;">✅ داخل الحد</span>' : '<span style="color:var(--danger);font-weight:700;">❌ خارج الحد</span>');
+    return `<tr style="border-top:1px solid var(--border);"><td style="padding:8px;">${esc(p.label)} ${p.unit ? '(' + esc(p.unit) + ')' : ''}</td><td style="padding:8px;"><input id="bdm_${esc(p.key)}" type="number" step="0.01" min="0" value="${p.has ? p.value : ''}" style="width:110px;padding:6px 8px;border-radius:7px;background:var(--bg-1);border:1px solid var(--border);color:var(--text);"></td><td style="padding:8px;">${esc(limTxt)}</td><td style="padding:8px;">${st}${p.by ? '<div style="font-size:10.5px;color:var(--text-3);">' + esc(p.by) + ' • ' + esc(String(p.at || '').slice(0, 16).replace('T', ' ')) + '</div>' : ''}</td></tr>`;
+  }).join('');
+  const _alLinked = b.allergenLogId ? (((STATE.quality && STATE.quality.allergens) || []).find(a => a.id === b.allergenLogId)) : null;
+  const _isAllergy = isAllergyBatch(b);
   const body = `
     <div style="font-size:13px;line-height:2;">
       <div>أمر <strong>#${esc(b.orderNumber)}</strong> • <strong>${esc(b.recipeName || '')}</strong></div>
@@ -12242,7 +12504,12 @@ function openBatchDetails(batchId) {
       ${fin ? '<div>تشغيلة منتج نهائي: <strong dir="ltr">' + esc(fin.code) + '</strong> — متاح ' + fmt(fin.qtyRemainingJars, 0) + ' برطمان، صلاحية ' + esc(fin.expiryDate || '—') + '</div>' : ''}
       ${b.packaging && b.packaging.warning ? '<div style="color:var(--warning);">⚠️ ' + esc(b.packaging.warning) + '</div>' : ''}
       ${b.notes ? '<div>ملاحظات: ' + esc(b.notes) + '</div>' : ''}
+      <div>حكم الجودة: <strong>${_qcNow && _qcNow.measurementStatus === 'fail' ? '<span style="color:var(--danger);">❌ قياس خارج الحدود</span>' : _qcNow && _qcNow.measurementStatus === 'incomplete' ? '<span style="color:var(--warning);">⚠️ قياسات ناقصة</span>' : _qcNow && _qcNow.measurementStatus === 'legacy' ? 'تشغيلة قديمة قبل القياسات — الحكم على الوزن بس' : '<span style="color:var(--success);">✅ القياسات داخل الحدود</span>'}</strong>${fin && fin.status === 'محجوز' ? ' — المنتج <strong>محجوز</strong> لحد الإفراج' : ''}</div>
+      ${_isAllergy ? '<div>سجل الحساسية: ' + (_alLinked ? '<strong>مربوط</strong> (' + esc(_alLinked.datetime || '') + ' — ' + esc(_alLinked.operatorName || '') + ')' : '<span style="color:var(--danger);font-weight:700;">غير مربوط — الإفراج هيتوقف لحد ما يتربط</span> <button class="btn ghost sm" onclick="linkLatestAllergenToBatch(\'' + b.id + '\')">🔗 ربط آخر سجل حساسية لنفس الأمر</button>') + '</div>' : ''}
     </div>
+    ${_mRows ? `<div style="font-weight:800;margin:12px 0 6px;font-size:13px;">🧪 قياسات الجودة (${esc(QC_FAMILY_LABELS[_qcNow.family] || _qcNow.family)})</div>
+    <div style="overflow:auto;"><table class="pro-table" style="margin-bottom:8px;"><thead><tr><th>القياس</th><th>القيمة</th><th>الحد</th><th>الحكم / سجّل بواسطة</th></tr></thead><tbody>${_mRows}</tbody></table></div>
+    <button class="btn accent sm" onclick="saveBatchMeasurementsFromDetails('${b.id}')" ${canDo('qc.record') ? '' : 'disabled title="تسجيل القياسات للمهندس/المشرف/المدير فقط"'}>💾 حفظ القياسات</button>` : ''}
     <div style="overflow:auto;margin-top:10px;"><table class="pro-table"><thead><tr><th>الخامة</th><th>مخطط</th><th>فعلي</th><th>فرق</th><th>توزيع اللوتات FEFO</th></tr></thead><tbody>
       ${(b.ingredients || []).map(i => `<tr><td><strong>${esc(i.material)}</strong></td><td>${fmt(i.planned, 3)}</td><td>${fmt(i.actual, 3)}</td><td style="font-weight:800;color:${Math.abs(Number(i.variance) || 0) > 0.001 ? 'var(--warning)' : 'var(--success)'};">${fmt(i.variance, 3)}</td><td>${(i.allocations || []).length ? i.allocations.map(al => '<span dir="ltr">' + esc(al.lotCode) + ': ' + fmt(al.qty, 3) + '</span>').join('<br>') : '—'}${(Number(i.unallocated) || 0) > 0 ? '<div style="color:var(--warning);">بدون لوت: ' + fmt(i.unallocated, 3) + '</div>' : ''}</td></tr>`).join('')}
     </tbody></table></div>`;
@@ -14019,6 +14286,35 @@ async function exportErrorsExcel() {
 // =========================
 // تبويب: الجودة والحساسيات
 // =========================
+function qcLimitsSettingsHTML() {
+  const lim = qcLimits();
+  const canEdit = (typeof canDo === 'function') ? canDo('qc.limits') : false;
+  const dis = canEdit ? '' : 'disabled title="تعديل الحدود للمدير/المهندس فقط"';
+  const inp = (fam, key, val, step) => `<input type="number" step="${step || '0.1'}" min="0" value="${val}" ${dis} onchange="setQcLimit('${fam}','${key}',this.value)" style="width:64px;padding:5px 6px;background:var(--bg-1);border:1px solid var(--border);border-radius:7px;color:var(--text);">`;
+  const famRow = (fam, label, fields) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed var(--border);"><strong style="min-width:86px;font-size:12.5px;">${label}</strong>${fields.map(f => `<label style="font-size:12px;color:var(--text-3);">${f[0]} ${inp(fam, f[1], lim[fam][f[1]], f[2])}</label>`).join('')}</div>`;
+  return `<div style="margin-top:12px;border-top:1.5px solid var(--border);padding-top:10px;">
+    <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🧪 حدود القياسات والصلاحية لكل عائلة منتج</div>
+    <div style="font-size:11.5px;color:var(--text-3);margin-bottom:4px;">تغيير أي حد بيعيد تقييم حكم كل التشغيلات فورًا (الحكم بيتحسب من القياسات والحدود الحالية، مش متخزن). الصلاحية من تاريخ الإنتاج. ${canEdit ? '' : '🔒 التعديل للمدير/المهندس فقط.'}</div>
+    ${famRow('jam', '🍓 مربى', [['pH أقل', 'phMin'], ['pH أعلى', 'phMax'], ['Brix أدنى °Bx', 'brixMin'], ['aw أقصى', 'awMax'], ['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+    ${famRow('halawa', '🌰 حلاوة', [['رطوبة % أقصى', 'moistureMax'], ['نعومة µm أقصى', 'finenessMax', '1'], ['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+    ${famRow('spread', '🥜 سبريد', [['رطوبة % أقصى', 'moistureMax'], ['نعومة µm أقصى', 'finenessMax', '1'], ['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+    ${famRow('choc', '🍫 شوكولاتة', [['رطوبة % أقصى', 'moistureMax'], ['نعومة µm أقصى', 'finenessMax', '1'], ['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+    ${famRow('powder', '🥤 بودر', [['رطوبة % أقصى', 'moistureMax'], ['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+    ${famRow('drink', '🧃 مشروبات', [['صلاحية (يوم)', 'shelfLifeDays', '1']])}
+  </div>`;
+}
+function setQcLimit(fam, key, val) {
+  if (typeof requireDo === 'function' && !requireDo('qc.limits')) { renderSPC(); return; }
+  const db = ensureProDb();
+  const num = Number(val);
+  if (!isFinite(num) || num < 0) { toast('قيمة الحد غير صالحة', 'danger'); renderSPC(); return; }
+  if (!db.settings.qcLimits || typeof db.settings.qcLimits !== 'object') db.settings.qcLimits = {};
+  if (!db.settings.qcLimits[fam] || typeof db.settings.qcLimits[fam] !== 'object') db.settings.qcLimits[fam] = {};
+  db.settings.qcLimits[fam][key] = num;
+  saveProDb().catch(() => {}).finally(() => { renderSPC(); renderDeviationReport(); });
+  toast('✅ تم حفظ حد ' + fam + ' — ' + key + ' = ' + num + ' (أعيد تقييم التشغيلات)', 'success');
+}
+window.setQcLimit = setQcLimit;
 function clearQcMonth() { STATE._qcMonth = ''; renderDeviationReport(); }
 function setQcTolerance(val, which) {
   const db = ensureProDb(); const v = Math.max(0.5, Number(val) || 5);
@@ -14076,6 +14372,7 @@ function renderSPC() {
       </div>
       ${st ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;">${chip('عدد التشغيلات', fmt(st.n, 0))}${chip('المتوسط', fmt(st.mean, 2) + '%')}${chip('الانحراف المعياري σ', fmt(st.sd, 2) + '%')}${chip('الحد الأعلى UCL', fmt(st.ucl, 2) + '%', 'var(--danger)')}${chip('الحد الأدنى LCL', fmt(st.lcl, 2) + '%', 'var(--danger)')}${chip('خارج الضبط', outCount ? '🚨 ' + outCount : '0', outCount ? 'var(--danger)' : 'var(--success)')}${isDev ? chip('داخل حد القبول', fmt(st.n ? inTol / st.n * 100 : 0, 1) + '%', inTol === st.n ? 'var(--success)' : 'var(--warning)') : ''}</div>` : ''}
       ${chart}
+      ${qcLimitsSettingsHTML()}
       <div style="font-size:11px;color:var(--text-3);margin-top:8px;">الخط البنفسجي = المتوسط • الأحمر المتقطع = حدود الضبط (±3σ) • النقطة الحمراء = تشغيلة خارج الضبط${isDev ? ' • السماوي المتقطع = حد القبول' : ''}${st && st.n < 3 ? ' • ⚠️ محتاج 3 تشغيلات على الأقل عشان حدود الضبط تبقى موثوقة' : ''}</div>
     </div>`;
 }
@@ -14218,6 +14515,13 @@ function openQualityChecklist() {
   });
 }
 
+function alFillBatches() {
+  const sel = document.getElementById('alBatch'); if (!sel) return;
+  const oid = (document.getElementById('alOrder') || {}).value || '';
+  const bs = oid ? ((STATE.proDb && STATE.proDb.batches) || []).filter(b => b.orderId === oid && b.status !== 'ملغي') : [];
+  sel.innerHTML = '<option value="">-- بدون تشغيلة محددة --</option>' + bs.map(b => `<option value="${_esc(b.id)}">${_esc(b.lotCode || b.code || '')} — ${_esc(b.productionDate || b.date || '')}</option>`).join('');
+}
+window.alFillBatches = alFillBatches;
 function openAllergenLog() {
   const workers = _getActiveWorkers();
   const allergenRecipes = (STATE.recipes.recipes || []).filter(r => r.category === 'حساسية');
@@ -14257,6 +14561,21 @@ function openAllergenLog() {
         </div>
       `).join('')}
     </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;">
+      <div>
+        <label style="display:block;font-size:12px;color:var(--text-2);margin-bottom:4px;font-weight:600;">الأمر المرتبط (اختياري)</label>
+        <select id="alOrder" onchange="alFillBatches()" style="width:100%;padding:9px;background:var(--bg-1);border:1px solid var(--border);border-radius:7px;color:var(--text);">
+          <option value="">-- بدون أمر محدد --</option>
+          ${[...(STATE.orders.orders || [])].sort((a, b) => (b.number || 0) - (a.number || 0)).map(o => `<option value="${_esc(o.id)}">#${esc(o.number)} — ${esc(o.code || '')} ${_esc(o.recipe_name || '')}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;color:var(--text-2);margin-bottom:4px;font-weight:600;">التشغيلة المرتبطة (اختياري)</label>
+        <select id="alBatch" style="width:100%;padding:9px;background:var(--bg-1);border:1px solid var(--border);border-radius:7px;color:var(--text);">
+          <option value="">-- بدون تشغيلة محددة --</option>
+        </select>
+      </div>
+    </div>
     <div style="margin-top:12px;">
       <label style="display:block;font-size:12px;color:var(--text-2);margin-bottom:4px;font-weight:600;">ملاحظات</label>
       <textarea id="alNotes" rows="2" style="width:100%;padding:9px;background:var(--bg-1);border:1px solid var(--border);border-radius:7px;color:var(--text);font-family:inherit;"></textarea>
@@ -14267,19 +14586,29 @@ function openAllergenLog() {
     if (!recId) { toast('اختر الوصفة', 'danger'); return false; }
     const checks = [...document.querySelectorAll('#modalBody .alc')].map(cb => ({ item: cb.dataset.text, checked: cb.checked }));
     const allChecked = checks.every(c => c.checked);
-    if (!allChecked && !confirm('⚠️ مش كل البنود متأكدة. متأكد إنك عاوز تحفظ؟')) return false;
+    if (!allChecked) { toast('⛔ لازم تأكيد كل بنود التنظيف قبل الحفظ — علّم على البنود الناقصة الأول', 'danger'); return false; }
     const recipe = STATE.recipes.recipes.find(r => r.id === recId);
     const op = _getAllWorkers().find(w => w.id === document.getElementById('alOp').value);
+    const _alOrder = (STATE.orders.orders || []).find(o => o.id === (document.getElementById('alOrder')?.value || ''));
+    const _alBatch = ((STATE.proDb && STATE.proDb.batches) || []).find(b => b.id === (document.getElementById('alBatch')?.value || ''));
     if (!STATE.quality.allergens) STATE.quality.allergens = [];
-    STATE.quality.allergens.push({
+    const _alEntry = {
       id: _uid('al'), datetime: document.getElementById('alDt').value,
       operatorId: op ? op.id : '', operatorName: op ? op.name : '',
       recipeId: recId, recipeName: recipe ? recipe.name : '', recipeCode: recipe ? recipe.code : '',
+      orderId: _alOrder ? _alOrder.id : '', orderNumber: _alOrder ? _alOrder.number : null,
+      batchId: _alBatch ? _alBatch.id : '', batchCode: _alBatch ? (_alBatch.code || '') : '', lotCode: _alBatch ? (_alBatch.lotCode || '') : '',
       checks, allChecked, notes: document.getElementById('alNotes').value.trim(),
       createdAt: new Date().toISOString(),
-    });
+    };
+    STATE.quality.allergens.push(_alEntry);
     await saveQuality();
-    toast('✅ تم التسجيل', 'success');
+    if (_alBatch) {
+      _alBatch.allergenLogId = _alEntry.id;
+      await saveProDb();
+    }
+    try { await auditLog('allergen.log', 'سجل تشغيل كونش حساسية: ' + _alEntry.recipeCode + ' — ' + _alEntry.recipeName + (_alOrder ? ' — أمر #' + _alOrder.number : '') + (_alBatch ? ' — تشغيلة ' + _alBatch.lotCode : ''), { allergenLogId: _alEntry.id, orderId: _alEntry.orderId, batchId: _alEntry.batchId }); } catch (e) {}
+    toast('✅ تم التسجيل' + (_alBatch ? ' وتم ربطه بالتشغيلة ' + _alBatch.lotCode : ''), 'success');
     renderQualityTab();
     return true;
   });
@@ -14307,7 +14636,7 @@ function renderQualityHistoryView() {
       <thead><tr style="background:var(--bg-2);"><th style="padding:9px;text-align:right;font-size:12px;">التاريخ</th><th style="padding:9px;text-align:right;font-size:12px;">الوصفة</th><th style="padding:9px;text-align:right;font-size:12px;">المسؤول</th><th style="padding:9px;text-align:center;font-size:12px;">التحقق</th><th style="padding:9px;text-align:center;font-size:12px;"></th></tr></thead>
       <tbody>${[...als].reverse().map(a => `<tr style="border-top:1px solid var(--border);">
         <td style="padding:9px;font-size:12px;">${_fmtDT(a.datetime)}</td>
-        <td style="padding:9px;font-size:12px;"><strong>${_esc(a.recipeCode||'')}</strong> ${_esc(a.recipeName||'')}</td>
+        <td style="padding:9px;font-size:12px;"><strong>${_esc(a.recipeCode||'')}</strong> ${_esc(a.recipeName||'')}${a.orderNumber ? '<div style="font-size:10.5px;color:var(--text-3);">أمر #' + _esc(a.orderNumber) + (a.lotCode ? ' • لوت ' + _esc(a.lotCode) : '') + '</div>' : ''}</td>
         <td style="padding:9px;font-size:12px;">${_esc(a.operatorName||'—')}</td>
         <td style="padding:9px;text-align:center;">${a.allChecked ? '<span style="color:var(--success);font-weight:bold;">✅ مكتمل</span>' : '<span style="color:var(--warning);">⚠️ ناقص</span>'}</td>
         <td style="padding:9px;text-align:center;"><button class="btn ghost sm" onclick="deleteAllergenLog('${a.id}')" style="color:var(--danger);font-size:11px;">🗑️</button></td>
@@ -15180,7 +15509,7 @@ if (typeof window !== 'undefined') {
 </script>
 <script>
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-30a';
+  const APP_BUILD = '2026-12-31a';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -15197,7 +15526,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-30a — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31a — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
