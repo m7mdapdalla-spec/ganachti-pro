@@ -529,6 +529,11 @@ async function cloudBuildSyncPlan(onlyNames) {
   const names = (onlyNames && onlyNames.length) ? CLOUD_FILES.filter(n => onlyNames.includes(n)) : CLOUD_FILES.slice();
   const plan = [];
   for (const name of names) {
+    if (name === 'session.json') {
+      // الجلسة (آخر تبويب/آخر تركيبة) حالة خاصة بكل جهاز — بتتغير مع كل تبديل تبويب، فلو دخلت المزامنة هتتعارض دايمًا. بتفضل محلية.
+      plan.push({ name: name, action: 'local-only', localPresent: _readLocal(name) !== undefined, remoteExists: false, localHash: null, remoteHash: null, baseHash: null, localAt: '', remoteAt: '', remoteBy: '', localCount: 'جلسة الجهاز', remoteCount: '—', remoteData: undefined });
+      continue;
+    }
     const local = _readLocal(name);
     const localPresent = local !== undefined;
     const localHash = localPresent ? await _cloudHash(local) : null;
@@ -589,7 +594,7 @@ async function cloudApplySyncPlan(plan, choices, opts) {
     if (action === 'conflict') action = choices[p.name] === 'remote' ? 'pull' : (choices[p.name] === 'local' ? 'push' : 'skip');
     if (opts.pullOnly && action === 'push') action = 'skip';
     if (opts.restoreMode && action === 'push') action = 'skip';
-    if (action === 'skip' || action === 'none') { if (action === 'skip') skipped.push(p.name); continue; }
+    if (action === 'skip' || action === 'none' || action === 'local-only') { if (action === 'skip') skipped.push(p.name); continue; }
     if (action === 'same') {
       if (p.localHash) {
         st.files[p.name] = { baseHash: p.localHash, localAt: p.localAt || '', remoteHash: p.remoteHash || p.localHash };
@@ -651,7 +656,11 @@ function showCloudConflictModal(plan) {
       <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="local" style="width:auto;"> الاحتفاظ بنسخة الجهاز ورفعها (السحابة الحالية هتستبدل)</label>
       <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="remote" style="width:auto;"> أخذ نسخة السحابة واستبدال الجهاز بيها</label>
     </div>`).join('');
-  const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">⚠️ الملفات دي اتغيرت على الجهازين من آخر مزامنة — <strong>مفيش حاجة اتكتبت فوقها</strong>. اختر لكل ملف النسخة اللي تكمل بيها، وبعدين احفظ. (قبل أي سحب بيتحفظ لقطة محلية من بيانات الجهاز الحالي.)</div>${rows}${autoLines ? '<div style="margin-top:6px;"><div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">ملفات من غير تعارض (هتتنفذ لوحدها):</div>' + autoLines + '</div>' : ''}`;
+  const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">⚠️ الملفات دي اتغيرت على الجهازين من آخر مزامنة — <strong>مفيش حاجة اتكتبت فوقها</strong>. اختر لكل ملف النسخة اللي تكمل بيها، وبعدين احفظ. (قبل أي سحب بيتحفظ لقطة محلية من بيانات الجهاز الحالي.)${conflicts.length >= 3 ? '<br>💡 دي غالبًا أول مزامنة بعد التحديث: لو الجهاز اللي فتحته دلوقتي هو اللي فيه أحدث شغل، اختر «نسخة الجهاز للكل» — ولو السحابة أحدث، اختر «نسخة السحابة للكل».' : ''}</div>
+  ${conflicts.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <button type="button" class="btn accent sm" onclick="cfPickAll('local')">📱 الكل: نسخة الجهاز</button>
+    <button type="button" class="btn ghost sm" onclick="cfPickAll('remote')">☁️ الكل: نسخة السحابة</button>
+  </div>` : ''}${rows}${autoLines ? '<div style="margin-top:6px;"><div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">ملفات من غير تعارض (هتتنفذ لوحدها):</div>' + autoLines + '</div>' : ''}`;
   openModal('☁️ تعارض مزامنة — اختر لكل ملف', body, async () => {
     const choices = {};
     const missing = [];
@@ -669,10 +678,15 @@ function showCloudConflictModal(plan) {
   });
 }
 window.showCloudConflictModal = showCloudConflictModal;
+function cfPickAll(v) {
+  document.querySelectorAll('#modalBody input[type=radio][name^="cf_"]').forEach(r => { r.checked = (r.value === v); });
+}
+window.cfPickAll = cfPickAll;
 window.cloudBuildSyncPlan = cloudBuildSyncPlan;
 window.cloudApplySyncPlan = cloudApplySyncPlan;
 function cloudSchedulePush(name) {
   if (!cloudClientId()) return; // not configured
+  try { if (STATE.proDb && STATE.proDb.settings && STATE.proDb.settings.autoSyncEnabled === false) return; } catch (e) {}
   if (name) _cloudPending.add(name);
   clearTimeout(_cloudPushTimer);
   _cloudPushTimer = setTimeout(() => { cloudPushPending().catch(e => console.warn('cloud push', e)); }, 2500);

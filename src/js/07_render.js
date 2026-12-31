@@ -37,12 +37,12 @@ function renderDashboard() {
         </div>
       </div>
       <div class="dash-kpis">
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=recipes]')?.click()"><div class="lbl">🧪 الريسيبيهات</div><div class="val">${fmt(recipes.length, 0)}</div><div class="hint">تركيبة مسجلة</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=orders]')?.click()"><div class="lbl">🏭 أوامر نشطة</div><div class="val">${fmt(activeOrders.length, 0)}</div><div class="hint">منجزة: ${fmt(doneOrders.length, 0)}</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=recipes]')?.click()"><div class="lbl">🧪 الريسيبيهات</div><div class="val" data-count="${recipes.length}">${fmt(recipes.length, 0)}</div><div class="hint">تركيبة مسجلة</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=orders]')?.click()"><div class="lbl">🏭 أوامر نشطة</div><div class="val" data-count="${activeOrders.length}">${fmt(activeOrders.length, 0)}</div><div class="hint">منجزة: ${fmt(doneOrders.length, 0)}</div></div>
         <div class="dash-kpi" onclick="document.querySelector('[data-tab=inventory]')?.click()"><div class="lbl">💰 قيمة المخزون المتاح</div><div class="val">${esc(moneyTxt)}</div><div class="hint">بالجنيه</div></div>
         <div class="dash-kpi" onclick="document.querySelector('[data-tab=inventory]')?.click()"><div class="lbl">🚫 خامات نافدة</div><div class="val" style="color:${outM.length ? 'var(--danger)' : ''}">${fmt(outM.length, 0)}</div><div class="hint">${outM.length ? esc(outM.slice(0, 2).map(m => m.name).join(' • ')) : 'المخزون تمام'}</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">📦 منتج نهائي متاح</div><div class="val">${fmt(finJars, 0)}</div><div class="hint">برطمان جاهز للشحن</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">🧪 تشغيلات منفذة</div><div class="val">${fmt(batches.length, 0)}</div><div class="hint">تشغيلة فعلية مسجلة</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">📦 منتج نهائي متاح</div><div class="val" data-count="${finJars}">${fmt(finJars, 0)}</div><div class="hint">برطمان جاهز للشحن</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">🧪 تشغيلات منفذة</div><div class="val" data-count="${batches.length}">${fmt(batches.length, 0)}</div><div class="hint">تشغيلة فعلية مسجلة</div></div>
       </div>
       ${dashChartsHTML()}
       <div class="dash-grid">
@@ -61,8 +61,139 @@ function renderDashboard() {
           </div></div>
         </div>
       </div>`;
+    try { countUpDash(el); } catch (_) {}
   } catch (e) { el.innerHTML = '<div class="dash-card">تعذر تحميل لوحة القيادة: ' + esc(e.message) + '</div>'; }
 }
+function countUpDash(root) {
+  try {
+    const els = (root || document).querySelectorAll('[data-count]');
+    if (!els.length) return;
+    if (document.documentElement.classList.contains('no-anim')) return;
+    els.forEach(el => {
+      const target = Number(el.dataset.count) || 0;
+      if (!target) return;
+      const t0 = performance.now(), dur = 750;
+      const step = t => {
+        const k = Math.min(1, (t - t0) / dur);
+        const e2 = 1 - Math.pow(1 - k, 3);
+        el.textContent = fmt(Math.round(target * e2), 0);
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  } catch (e) {}
+}
+function setSettingValue(key, val, kind) {
+  if (typeof requireDo === 'function' && !requireDo('settings.edit')) { renderSettings(); return; }
+  ensureProDb();
+  const db = STATE.proDb;
+  db.settings = db.settings || {};
+  if (kind === 'num') {
+    const n = Number(val);
+    if (!isFinite(n) || n < 0) { toast('قيمة الإعداد غير صالحة', 'danger'); renderSettings(); return; }
+    db.settings[key] = n;
+  } else if (kind === 'bool') {
+    db.settings[key] = !!val;
+  } else {
+    db.settings[key] = String(val == null ? '' : val).trim();
+  }
+  saveProDb().then(() => {
+    toast('✅ اتحفظ الإعداد', 'success');
+    renderAll();
+  }).catch(() => { toast('❌ فشل حفظ الإعداد', 'danger'); renderSettings(); });
+}
+window.setSettingValue = setSettingValue;
+function setAnimOff(off) {
+  try { localStorage.setItem('cfp-anim-off', off ? '1' : '0'); } catch (e) {}
+  document.documentElement.classList.toggle('no-anim', !!off);
+  toast(off ? '🔇 الأنيميشن اتقفل' : '✨ الأنيميشن اتشغّل', 'success');
+}
+window.setAnimOff = setAnimOff;
+function renderSettings() {
+  const el = document.getElementById('settingsView');
+  if (!el) return;
+  ensureProDb();
+  const st = STATE.proDb.settings || {};
+  const canEdit = (typeof canDo === 'function') ? canDo('settings.edit') : false;
+  const dis = canEdit ? '' : 'disabled title="تعديل الإعدادات للمدير/المهندس فقط"';
+  const curTheme = document.documentElement.getAttribute('data-theme') || 'shadow';
+  const themeOpts = CF_THEMES.map(x => `<option value="${x[0]}" ${x[0] === curTheme ? 'selected' : ''}>${esc(x[1])}</option>`).join('');
+  const timeoutVal = (st.sessionTimeoutMin === undefined || st.sessionTimeoutMin === null) ? 15 : Number(st.sessionTimeoutMin);
+  const tOpt = (v, l) => `<option value="${v}" ${timeoutVal === v ? 'selected' : ''}>${l}</option>`;
+  const printDesigns = [['a', '🏛️ كلاسيكي رسمي'], ['b', '🎵 حديث'], ['c', '🛠️ تشغيلي'], ['d', '📊 مرجعي شامل'], ['e', '🎫 تشغيل سريع']];
+  let printCur = 'a';
+  try { printCur = localStorage.getItem('cfp-print-design') || 'a'; } catch (e) {}
+  const printOpts = printDesigns.map(x => `<option value="${x[0]}" ${x[0] === printCur ? 'selected' : ''}>${x[1]}</option>`).join('');
+  const animOff = (() => { try { return localStorage.getItem('cfp-anim-off') === '1'; } catch (e) { return false; } })();
+  const q = (typeof qcSettings === 'function') ? qcSettings() : { tol: 5, crit: 10 };
+  let healthLines = '';
+  try {
+    const h = _saveHealth || {};
+    const rows = Object.entries(h.files || {}).slice(0, 14).map(([n, f]) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px dashed var(--border);"><span dir="ltr">${esc(n)}</span><span style="color:${f && f.ok === false ? 'var(--danger)' : 'var(--text-3)'};">${f && f.at ? esc(String(f.at).slice(0, 19).replace('T', ' ')) : '—'}</span></div>`).join('');
+    healthLines = rows ? rows : '<div style="font-size:12px;color:var(--text-3);">لسه مفيش عمليات حفظ متسجلة في الجلسة دي.</div>';
+    healthLines += `<div style="font-size:12px;margin-top:6px;color:var(--text-2);">آخر نسخة احتياطية: <strong>${esc(h.lastBackupAt || '—')}</strong> • فشل حفظ في الجلسة: <strong>${esc(h.failures || 0)}</strong></div>`;
+  } catch (e) {}
+  const btnDis = a => (typeof canDo === 'function' && canDo(a)) ? '' : 'disabled title="صلاحيتك الحالية لا تسمح"';
+  el.innerHTML = `
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 4px;">⚙️ الإعدادات</h3>
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:12px;">👤 ${esc((currentUser() || {}).name || '—')} • ${esc(userRoleLabel((currentUser() || {}).role))} — الإعدادات بتتحفظ وتتسجل في سجل التدقيق.</div>
+      <div class="set-row">
+        <div class="set-fld"><label>🎨 ثيم البرنامج</label><select class="set-inp" onchange="applyTheme(this.value)">${themeOpts}</select></div>
+        <div class="set-fld"><label>🖨️ تصميم الطباعة</label><select class="set-inp" onchange="if(typeof setPrintDesign==='function')setPrintDesign(this.value);">${printOpts}</select></div>
+        <div class="set-fld"><label>🔒 قفل تلقائي بعد خمول (دقيقة)</label><select class="set-inp" ${dis} onchange="setSettingValue('sessionTimeoutMin',this.value,'num')">${tOpt(5, '5 دقائق')}${tOpt(15, '15 دقيقة')}${tOpt(30, '30 دقيقة')}${tOpt(60, 'ساعة')}${tOpt(0, 'بدون قفل تلقائي')}</select></div>
+      </div>
+      <label class="set-switch"><input type="checkbox" ${animOff ? '' : 'checked'} onchange="setAnimOff(!this.checked)"> ✨ الأنيميشن والحركات</label>
+      <div class="set-note">زرار «🎨 الثيم» فوق بيلف على كل الثيمات بالترتيب، والقايمة دي بتختار أي ثيم مباشرة.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+        <button class="btn ghost sm" onclick="lockDevice()">🔒 قفل الجهاز دلوقتي</button>
+        <button class="btn ghost sm" onclick="openSwitchUser()">👤 تبديل المستخدم</button>
+        <button class="btn ghost sm" onclick="openUserManager()" ${btnDis('admin.users')}>👥 إدارة المستخدمين والصلاحيات</button>
+        <button class="btn ghost sm" onclick="loginBiometric()">👆 دخول بالبصمة</button>
+        <button class="btn ghost sm" onclick="registerBiometric()">🔐 تسجيل بصمة للمستخدم الحالي</button>
+      </div>
+    </div>
+
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 8px;">🤖 الأتمتة والمزامنة السحابية</h3>
+      <label class="set-switch"><input type="checkbox" ${dis} ${st.autoSyncEnabled === false ? '' : 'checked'} onchange="setSettingValue('autoSyncEnabled',this.checked,'bool')"> ☁️ مزامنة تلقائية مع كل حفظ (Google Drive)</label>
+      <label class="set-switch"><input type="checkbox" ${dis} ${st.autoBackupEnabled === false ? '' : 'checked'} onchange="setSettingValue('autoBackupEnabled',this.checked,'bool')"> 💾 نسخ احتياطي تلقائي كل 12 ساعة</label>
+      <div style="font-size:12.5px;color:var(--text-2);margin:8px 0;">حالة السحابة: <strong>[data-cloud-status-inline] ${esc(typeof cloudStatusText === 'function' ? cloudStatusText() : '—')}</strong></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button class="btn primary sm" onclick="cloudSyncNow()">☁️ مزامنة الآن</button>
+        <button class="btn ghost sm" onclick="cloudBackupNow()">⬆️ رفع للسحابة</button>
+        <button class="btn ghost sm" onclick="cloudRestoreNow()">⬇️ معاينة واسترجاع</button>
+        <button class="btn ghost sm" onclick="cloudSignIn()">🔑 دخول جوجل</button>
+        <button class="btn ghost sm" onclick="createBackup()">💾 نسخة احتياطية محلية</button>
+        <button class="btn ghost sm" onclick="downloadBackupJSON()">⬇️ تنزيل JSON</button>
+      </div>
+      <div class="set-note">لو ظهر تعارض مزامنة، البرنامج بيوقف وبيعرض اختيار النسخة لكل ملف — مفيش حاجة بتتكتب فوقها من غير قرارك. ملف الجلسة (آخر تبويب) محلي لكل جهاز ومش بيتزامن.</div>
+    </div>
+
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 8px;">🧪 حدود الجودة والمخزون</h3>
+      <div class="set-row">
+        <div class="set-fld"><label>عملة العرض</label><input class="set-inp" value="${esc(st.currency || 'جنية')}" ${dis} onchange="setSettingValue('currency',this.value,'str')"></div>
+        <div class="set-fld"><label>تنبيه قرب الانتهاء (يوم)</label><input class="set-inp" type="number" min="0" step="1" value="${Number(st.expiryAlertDays) || 30}" ${dis} onchange="setSettingValue('expiryAlertDays',this.value,'num')"></div>
+        <div class="set-fld"><label>حد المخزون المنخفض %</label><input class="set-inp" type="number" min="0" step="1" value="${Number(st.lowStockPct) || 20}" ${dis} onchange="setSettingValue('lowStockPct',this.value,'num')"></div>
+        <div class="set-fld"><label>صلاحية افتراضية لاستلام من غير تاريخ (يوم)</label><input class="set-inp" type="number" min="1" step="1" value="${Number(st.defaultLotShelfDays) || 365}" ${dis} onchange="setSettingValue('defaultLotShelfDays',this.value,'num')"></div>
+        <div class="set-fld"><label>حد قبول انحراف الوزن %</label><input class="set-inp" type="number" min="0.5" step="0.5" value="${q.tol}" ${dis} onchange="setQcTolerance(this.value,'tol')"></div>
+        <div class="set-fld"><label>الحد الحرج %</label><input class="set-inp" type="number" min="0.5" step="0.5" value="${q.crit}" ${dis} onchange="setQcTolerance(this.value,'crit')"></div>
+      </div>
+      <div class="set-note">حدود القياسات لكل عائلة (pH/Brix/aw ورطوبة ونعومة) وصلاحية كل عائلة بتتعدّل من تبويب «الجودة والحساسيات» — قسم SPC تحت الرسم. تغيير أي حد بيعيد تقييم حكم التشغيلات فورًا.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+        <button class="btn ghost sm" onclick="document.querySelector('[data-tab=quality]')?.click()">✅ حدود القياسات والصلاحية</button>
+        <button class="btn ghost sm" onclick="openMaterialQueue()" ${btnDis('material.link')}>🔗 خامات مش مربوطة بالمخزون</button>
+        <button class="btn ghost sm" onclick="openIntegrityReport()" ${btnDis('integrity.view')}>🔍 فحص السلامة الشامل</button>
+      </div>
+    </div>
+
+    <div class="pro-card settings-card">
+      <h3 style="margin:0 0 8px;">🩺 صحة التخزين والحفظ</h3>
+      ${healthLines}
+    </div>`;
+}
+
 function renderAll() {
   renderStats();
   renderRecipes();
@@ -77,6 +208,7 @@ function renderAll() {
   if (typeof renderCleaning === 'function') renderCleaning();
   try { ensureMaterialsDatalist(); renderStockAlerts(false); } catch (_) {}
   try { if (typeof renderDashboard === 'function') renderDashboard(); } catch (_) {}
+  try { if (typeof renderSettings === 'function') renderSettings(); } catch (_) {}
   try { updateUserChip(); } catch (_) {}
   if (typeof renderPro === 'function') { try { renderPro(); } catch (_) {} }
   if (STATE.currentRecipeId) {

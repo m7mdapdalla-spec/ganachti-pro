@@ -256,10 +256,61 @@ function dashChartsHTML() {
     const third = hasBatches
       ? card('📉 متوسط الهالك اليومي', (avgWaste == null ? '—' : fmt(avgWaste, 1) + '%'), _cfpSvg(wasteSeries, { kind: 'line', color: 'var(--danger)', unit: '%' }), 'متوسط نسبة الهالك في التشغيلات المنفذة (آخر 14 يوم)')
       : card('🧾 أوامر الإنتاج اليومية', fmt(totalOrders, 0) + ' أمر', _cfpSvg(ordersSeries, { kind: 'bar', color: 'var(--accent)' }), 'عدد الأوامر المسجلة يوميًا (آخر 14 يوم) — نفّذ تشغيلة عشان يظهر الهالك والتكلفة الفعلية');
-    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
+    const _mNames = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const _months = [];
+    {
+      const _nowD = new Date();
+      const _allB = ((STATE.proDb && STATE.proDb.batches) || []).filter(b => b.status !== 'ملغي');
+      const _allO = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status !== 'ملغي');
+      for (let mi = 5; mi >= 0; mi--) {
+        const dd = new Date(_nowD.getFullYear(), _nowD.getMonth() - mi, 1);
+        const key = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0');
+        const bv = _allB.filter(b => String(b.productionDate || b.date || '').slice(0, 7) === key);
+        let v = bv.reduce((a, b) => a + (Number(b.producedKg) || 0), 0);
+        if (!bv.length) v = _allO.filter(o => String(o.date || '').slice(0, 7) === key).reduce((a, o) => a + (Number(o.quantity) || 0), 0);
+        _months.push({ value: v, label: _mNames[dd.getMonth()] + ' ' + dd.getFullYear(), short: _mNames[dd.getMonth()] });
+      }
+    }
+    const _monthTotal = _months.reduce((a, m) => a + m.value, 0);
+    const _ordAll = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status !== 'ملغي');
+    const _ordCan = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status === 'ملغي').length;
+    const _stG = [
+      ['منجز', _ordAll.filter(o => o.status === 'منجز').length, 'var(--success)'],
+      ['قيد التنفيذ / نشط', _ordAll.filter(o => o.status !== 'منجز').length, 'var(--primary)'],
+      ['ملغي', _ordCan, 'var(--danger)'],
+    ];
+    const _tot2 = Math.max(1, _stG.reduce((a, x) => a + x[1], 0));
+    const _C2 = 2 * Math.PI * 34;
+    let _off2 = 0;
+    const _donutParts = _stG.map(g => {
+      const len = _C2 * g[1] / _tot2;
+      const dash = len.toFixed(1) + ' ' + Math.max(0, _C2 - len).toFixed(1);
+      const off = _off2; _off2 += len;
+      return `<circle r="34" cx="50" cy="50" fill="none" stroke="${g[2]}" stroke-width="13" stroke-dasharray="${dash}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 50 50)"/>`;
+    }).join('');
+    const _donut = `<svg viewBox="0 0 100 100" style="width:118px;height:118px;display:block;margin:2px auto;">${_donutParts}<text x="50" y="47" text-anchor="middle" font-size="15" font-weight="900" fill="var(--text)">${fmt(_tot2, 0)}</text><text x="50" y="62" text-anchor="middle" font-size="8" fill="var(--text-3)">أمر</text></svg><div style="font-size:11px;line-height:1.8;text-align:center;">${_stG.map(g => `<span style="color:${g[2]};font-weight:800;">●</span> ${esc(g[0])}: ${fmt(g[1], 0)}`).join(' &nbsp; ')}</div>`;
+    const _vB = ((STATE.proDb && STATE.proDb.batches) || []).filter(b => b.status !== 'ملغي');
+    const _qcC = { pass: 0, warning: 0, critical: 0, legacy: 0 };
+    _vB.forEach(b => {
+      const q = (typeof batchQc === 'function') ? batchQc(b) : null;
+      if (!q) return;
+      if (q.measurementStatus === 'legacy') _qcC.legacy++;
+      else if (q.status === 'critical') _qcC.critical++;
+      else if (q.status === 'warning') _qcC.warning++;
+      else _qcC.pass++;
+    });
+    const _qcMax = Math.max(1, _qcC.pass, _qcC.warning, _qcC.critical, _qcC.legacy);
+    const _qcBar = (lbl, n, color) => `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;margin:4px 0;"><span style="min-width:78px;color:var(--text-2);">${lbl}</span><div style="flex:1;height:9px;background:var(--bg-3);border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.round(n / _qcMax * 100)}%;background:${color};border-radius:99px;"></div></div><strong style="min-width:26px;">${fmt(n, 0)}</strong></div>`;
+    const _qcHtml = _qcBar('✅ سليم', _qcC.pass, 'var(--success)') + _qcBar('⚠️ تنبيه', _qcC.warning, 'var(--warning)') + _qcBar('🚨 حرج', _qcC.critical, 'var(--danger)') + _qcBar('📜 قديم', _qcC.legacy, 'var(--text-3)');
+    return `<div class="dash-chart-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
       ${card(hasBatches ? '🏭 الإنتاج الفعلي (آخر 14 يوم)' : '📝 كميات الأوامر (آخر 14 يوم)', fmt(totalProd, 0) + ' كجم', _cfpSvg(prodSeries, { kind: 'bar', color: 'var(--primary)', unit: 'كجم' }), hasBatches ? 'إجمالي الإنتاج الفعلي المسجّل من التشغيلات يوميًا' : 'كميات أوامر الإنتاج المسجلة — نفّذ تشغيلة عشان تتحول لإنتاج فعلي')}
       ${card(hasBatches ? '💰 التكلفة الفعلية (آخر 14 يوم)' : '💰 التكلفة التقديرية (آخر 14 يوم)', formatMoney(totalCost), _cfpSvg(costSeries, { kind: 'line', color: 'var(--success)' }), hasBatches ? 'التكلفة الفعلية للتشغيلات المنفذة' : 'تكلفة نظرية محسوبة من الريسيبيهات والأسعار')}
       ${third}
+    </div>
+    <div class="dash-chart-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
+      ${card('🏭 الإنتاج الشهري (آخر 6 شهور)', fmt(_monthTotal, 0) + ' كجم', _cfpSvg(_months, { kind: 'bar', color: 'var(--accent)', unit: 'كجم' }), hasBatches ? 'إجمالي الإنتاج الفعلي الشهري من التشغيلات' : 'كميات الأوامر الشهرية — نفّذ تشغيلات عشان تتحول لإنتاج فعلي')}
+      ${card('🍩 حالات الأوامر', fmt(_tot2, 0) + ' أمر', _donut, 'توزيع كل الأوامر حسب الحالة')}
+      ${card('🧪 حكم الجودة للتشغيلات', fmt(_vB.length, 0) + ' تشغيلة', _qcHtml, 'الحكم الحالي بيتحسب من القياسات والحدود — بيتحدّث تلقائيًا مع أي تغيير')}
     </div>`;
   } catch (e) { return ''; }
 }

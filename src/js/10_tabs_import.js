@@ -15,6 +15,7 @@ $$('.tab').forEach(t => {
     if (which === 'cleaning' && typeof renderCleaning === 'function') renderCleaning();
     if (which === 'pro' && typeof renderPro === 'function') renderPro();
     if (which === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+    if (which === 'settings' && typeof renderSettings === 'function') renderSettings();
   });
 });
 

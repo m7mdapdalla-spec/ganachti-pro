@@ -143,6 +143,7 @@ function applyTheme(t) {
   if (!CF_THEMES.some(x => x[0] === t)) t = 'shadow';
   document.documentElement.setAttribute('data-theme', t);
   localStorage.setItem('cfp-theme', t);
+  try { document.documentElement.classList.toggle('no-anim', localStorage.getItem('cfp-anim-off') === '1'); } catch (e) {}
   const lbl = (CF_THEMES.find(x => x[0] === t) || [])[1] || t;
   const btn = document.getElementById('themeToggle');
   if (btn) { btn.title = 'ثيم البرنامج: ' + lbl + ' — اضغط للتبديل بين الثيمات'; btn.textContent = '🎨 الثيم: ' + lbl; }
@@ -757,6 +758,7 @@ async function saveWip() { return await writeJSON('wip.json', STATE.wip); }
 async function autoBackupIfDue(force) {
   ensureProDb();
   const settings = STATE.proDb.settings || (STATE.proDb.settings = {});
+  if (!force && settings.autoBackupEnabled === false) return { done: false, reason: 'disabled' };
   const nowMs = Date.now();
   const _lastB = [settings.lastAutoBackup, _saveHealth.lastBackupAt].filter(Boolean).sort().pop();
   if (!force && _lastB && (nowMs - new Date(_lastB).getTime()) < 12 * 3600 * 1000) return { done: false, reason: 'not-due' };

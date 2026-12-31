@@ -156,7 +156,7 @@ function currentUser() { ensureProDb(); return STATE.proDb.users.find(u => u.id 
 function userRoleLabel(role) { return { admin: 'مدير النظام', engineer: 'مهندس إنتاج', storekeeper: 'أمين مخزن', operator: 'مشرف إنتاج', viewer: 'مشاهد' }[role] || role || ''; }
 const PRO_PERMISSIONS = {
   admin: ['*'],
-  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits', 'material.link'],
+  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits', 'material.link', 'settings.edit'],
   storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'cleaning.edit', 'finished.dispatch', 'sales.deliver', 'order.print', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
   operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit', 'qc.record'],
   viewer: ['recipe.view', 'order.print', 'finished.view'],
@@ -202,7 +202,14 @@ function updateUserChip() {
 
 // ============== قفل الجهاز عند الفتح (WP-6 O-01/O-03) ==============
 function deviceLockTimeoutMs() {
-  try { ensureProDb(); const m = Number(STATE.proDb.settings.sessionTimeoutMin); if (isFinite(m) && m > 0) return m * 60000; } catch (e) {}
+  try {
+    ensureProDb();
+    const raw = STATE.proDb.settings ? STATE.proDb.settings.sessionTimeoutMin : undefined;
+    if (raw !== undefined && raw !== null && raw !== '' && isFinite(Number(raw))) {
+      const m = Number(raw);
+      return m > 0 ? m * 60000 : 0; // صفر = بدون قفل تلقائي
+    }
+  } catch (e) {}
   return 15 * 60000;
 }
 function populateDeviceLockUsers(preserveId) {
@@ -312,7 +319,8 @@ window.unlockBiometricFromLock = unlockBiometricFromLock;
 try {
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (STATE._deviceUnlocked) STATE._lastActivity = Date.now(); }, { passive: true }));
   setInterval(() => {
-    if (STATE._deviceUnlocked && STATE._lastActivity && (Date.now() - STATE._lastActivity) > deviceLockTimeoutMs()) {
+    const _lt = deviceLockTimeoutMs();
+    if (_lt > 0 && STATE._deviceUnlocked && STATE._lastActivity && (Date.now() - STATE._lastActivity) > _lt) {
       try { auditLog('user.lock.idle', 'قفل تلقائي بعد فترة خمول').catch(() => {}); } catch (e) {}
       lockDevice();
       toast('🔒 اتقفل الجهاز تلقائيًا بعد فترة خمول — ادخل رقمك السري تاني', 'warning');

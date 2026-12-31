@@ -2314,6 +2314,24 @@ header .stat-pill{display:none!important}
 #printOverlay.po-e .wk .total1{border:2px dashed #7F1D2D!important;background:#FFF4EC!important;border-radius:6px!important}
 @media print{#printOverlay.po-e .eng-sheet,#printOverlay.po-e .wk.sheet{max-width:198mm!important;width:198mm!important}#printOverlay.po-d .eng-sheet{font-size:12px!important}#printOverlay.po-d .eng-sheet table.ps-tbl{table-layout:fixed!important}#printOverlay,#printOverlay *{letter-spacing:0!important;word-spacing:0!important;}}
 
+/* ===== إعدادات + أنيميشن + خرائط (2026) ===== */
+.no-anim *, .no-anim *::before, .no-anim *::after { animation: none !important; transition: none !important; }
+@keyframes barGrow { from { transform: scaleY(.15); opacity: .3; } to { transform: scaleY(1); opacity: 1; } }
+.dash-chart-grid svg rect { transform-box: fill-box; transform-origin: bottom; animation: barGrow .75s cubic-bezier(.34,1.56,.64,1) backwards; }
+.settings-card { animation: panelIn .5s cubic-bezier(.34,1.56,.64,1) backwards; }
+.settings-card:nth-child(2) { animation-delay: .06s; }
+.settings-card:nth-child(3) { animation-delay: .12s; }
+.settings-card:nth-child(4) { animation-delay: .18s; }
+.settings-card:nth-child(5) { animation-delay: .24s; }
+.settings-card:nth-child(6) { animation-delay: .3s; }
+.set-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.set-fld { flex: 1 1 180px; min-width: 150px; }
+.set-fld label { display: block; font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 4px; }
+.set-inp { width: 100%; padding: 9px; background: var(--bg-1); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+.set-note { font-size: 11.5px; color: var(--text-3); margin-top: 6px; line-height: 1.8; }
+.set-switch { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 700; padding: 6px 0; cursor: pointer; }
+.set-switch input { width: auto !important; }
+
 </style>
 <style id="mMobileCss">
 /* ===== src/css/02_mobile.css — استايلات الموبايل (كانت <style id="mMobileCss">) ===== */
@@ -2738,6 +2756,7 @@ header .stat-pill{display:none!important}
     <button class="tab" data-tab="quality">✅ الجودة والحساسيات <span class="badge" id="bQua">0</span></button>
     <button class="tab" data-tab="packaging">🏷️ التغليف <span class="badge" id="bPkg">0</span></button>
     <button class="tab" data-tab="cleaning">🧼 التنظيف <span class="badge" id="bCln">0</span></button>
+    <button class="tab" data-tab="settings">⚙️ الإعدادات</button>
   </nav>
 
   <!-- MAIN -->
@@ -3085,6 +3104,11 @@ header .stat-pill{display:none!important}
           <div id="clnList"></div>
         </div>
       </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section class="tab-panel" data-panel="settings">
+      <div class="orders-view"><div id="settingsView"></div></div>
     </section>
 
   </main>
@@ -4183,6 +4207,7 @@ function applyTheme(t) {
   if (!CF_THEMES.some(x => x[0] === t)) t = 'shadow';
   document.documentElement.setAttribute('data-theme', t);
   localStorage.setItem('cfp-theme', t);
+  try { document.documentElement.classList.toggle('no-anim', localStorage.getItem('cfp-anim-off') === '1'); } catch (e) {}
   const lbl = (CF_THEMES.find(x => x[0] === t) || [])[1] || t;
   const btn = document.getElementById('themeToggle');
   if (btn) { btn.title = 'ثيم البرنامج: ' + lbl + ' — اضغط للتبديل بين الثيمات'; btn.textContent = '🎨 الثيم: ' + lbl; }
@@ -4797,6 +4822,7 @@ async function saveWip() { return await writeJSON('wip.json', STATE.wip); }
 async function autoBackupIfDue(force) {
   ensureProDb();
   const settings = STATE.proDb.settings || (STATE.proDb.settings = {});
+  if (!force && settings.autoBackupEnabled === false) return { done: false, reason: 'disabled' };
   const nowMs = Date.now();
   const _lastB = [settings.lastAutoBackup, _saveHealth.lastBackupAt].filter(Boolean).sort().pop();
   if (!force && _lastB && (nowMs - new Date(_lastB).getTime()) < 12 * 3600 * 1000) return { done: false, reason: 'not-due' };
@@ -5043,7 +5069,7 @@ function currentUser() { ensureProDb(); return STATE.proDb.users.find(u => u.id 
 function userRoleLabel(role) { return { admin: 'مدير النظام', engineer: 'مهندس إنتاج', storekeeper: 'أمين مخزن', operator: 'مشرف إنتاج', viewer: 'مشاهد' }[role] || role || ''; }
 const PRO_PERMISSIONS = {
   admin: ['*'],
-  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits', 'material.link'],
+  engineer: ['recipe.view', 'recipe.create', 'recipe.edit', 'recipe.delete', 'recipe.approve', 'recipe.print', 'order.create', 'order.edit', 'order.execute', 'order.print', 'batch.execute', 'cost.view', 'integrity.view', 'backup.export', 'audit.view', 'finished.view', 'jar.override', 'cleaning.edit', 'finished.release', 'qc.record', 'qc.limits', 'material.link', 'settings.edit'],
   storekeeper: ['inventory.import', 'inventory.edit', 'receipt.create', 'adjustment.create', 'packaging.edit', 'cleaning.edit', 'finished.dispatch', 'sales.deliver', 'order.print', 'cost.view', 'integrity.view', 'backup.export', 'audit.view'],
   operator: ['order.execute', 'order.print', 'batch.execute', 'finished.view', 'cleaning.edit', 'qc.record'],
   viewer: ['recipe.view', 'order.print', 'finished.view'],
@@ -5089,7 +5115,14 @@ function updateUserChip() {
 
 // ============== قفل الجهاز عند الفتح (WP-6 O-01/O-03) ==============
 function deviceLockTimeoutMs() {
-  try { ensureProDb(); const m = Number(STATE.proDb.settings.sessionTimeoutMin); if (isFinite(m) && m > 0) return m * 60000; } catch (e) {}
+  try {
+    ensureProDb();
+    const raw = STATE.proDb.settings ? STATE.proDb.settings.sessionTimeoutMin : undefined;
+    if (raw !== undefined && raw !== null && raw !== '' && isFinite(Number(raw))) {
+      const m = Number(raw);
+      return m > 0 ? m * 60000 : 0; // صفر = بدون قفل تلقائي
+    }
+  } catch (e) {}
   return 15 * 60000;
 }
 function populateDeviceLockUsers(preserveId) {
@@ -5199,7 +5232,8 @@ window.unlockBiometricFromLock = unlockBiometricFromLock;
 try {
   ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (STATE._deviceUnlocked) STATE._lastActivity = Date.now(); }, { passive: true }));
   setInterval(() => {
-    if (STATE._deviceUnlocked && STATE._lastActivity && (Date.now() - STATE._lastActivity) > deviceLockTimeoutMs()) {
+    const _lt = deviceLockTimeoutMs();
+    if (_lt > 0 && STATE._deviceUnlocked && STATE._lastActivity && (Date.now() - STATE._lastActivity) > _lt) {
       try { auditLog('user.lock.idle', 'قفل تلقائي بعد فترة خمول').catch(() => {}); } catch (e) {}
       lockDevice();
       toast('🔒 اتقفل الجهاز تلقائيًا بعد فترة خمول — ادخل رقمك السري تاني', 'warning');
@@ -6255,12 +6289,12 @@ function renderDashboard() {
         </div>
       </div>
       <div class="dash-kpis">
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=recipes]')?.click()"><div class="lbl">🧪 الريسيبيهات</div><div class="val">${fmt(recipes.length, 0)}</div><div class="hint">تركيبة مسجلة</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=orders]')?.click()"><div class="lbl">🏭 أوامر نشطة</div><div class="val">${fmt(activeOrders.length, 0)}</div><div class="hint">منجزة: ${fmt(doneOrders.length, 0)}</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=recipes]')?.click()"><div class="lbl">🧪 الريسيبيهات</div><div class="val" data-count="${recipes.length}">${fmt(recipes.length, 0)}</div><div class="hint">تركيبة مسجلة</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=orders]')?.click()"><div class="lbl">🏭 أوامر نشطة</div><div class="val" data-count="${activeOrders.length}">${fmt(activeOrders.length, 0)}</div><div class="hint">منجزة: ${fmt(doneOrders.length, 0)}</div></div>
         <div class="dash-kpi" onclick="document.querySelector('[data-tab=inventory]')?.click()"><div class="lbl">💰 قيمة المخزون المتاح</div><div class="val">${esc(moneyTxt)}</div><div class="hint">بالجنيه</div></div>
         <div class="dash-kpi" onclick="document.querySelector('[data-tab=inventory]')?.click()"><div class="lbl">🚫 خامات نافدة</div><div class="val" style="color:${outM.length ? 'var(--danger)' : ''}">${fmt(outM.length, 0)}</div><div class="hint">${outM.length ? esc(outM.slice(0, 2).map(m => m.name).join(' • ')) : 'المخزون تمام'}</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">📦 منتج نهائي متاح</div><div class="val">${fmt(finJars, 0)}</div><div class="hint">برطمان جاهز للشحن</div></div>
-        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">🧪 تشغيلات منفذة</div><div class="val">${fmt(batches.length, 0)}</div><div class="hint">تشغيلة فعلية مسجلة</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">📦 منتج نهائي متاح</div><div class="val" data-count="${finJars}">${fmt(finJars, 0)}</div><div class="hint">برطمان جاهز للشحن</div></div>
+        <div class="dash-kpi" onclick="document.querySelector('[data-tab=pro]')?.click()"><div class="lbl">🧪 تشغيلات منفذة</div><div class="val" data-count="${batches.length}">${fmt(batches.length, 0)}</div><div class="hint">تشغيلة فعلية مسجلة</div></div>
       </div>
       ${dashChartsHTML()}
       <div class="dash-grid">
@@ -6279,8 +6313,139 @@ function renderDashboard() {
           </div></div>
         </div>
       </div>`;
+    try { countUpDash(el); } catch (_) {}
   } catch (e) { el.innerHTML = '<div class="dash-card">تعذر تحميل لوحة القيادة: ' + esc(e.message) + '</div>'; }
 }
+function countUpDash(root) {
+  try {
+    const els = (root || document).querySelectorAll('[data-count]');
+    if (!els.length) return;
+    if (document.documentElement.classList.contains('no-anim')) return;
+    els.forEach(el => {
+      const target = Number(el.dataset.count) || 0;
+      if (!target) return;
+      const t0 = performance.now(), dur = 750;
+      const step = t => {
+        const k = Math.min(1, (t - t0) / dur);
+        const e2 = 1 - Math.pow(1 - k, 3);
+        el.textContent = fmt(Math.round(target * e2), 0);
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  } catch (e) {}
+}
+function setSettingValue(key, val, kind) {
+  if (typeof requireDo === 'function' && !requireDo('settings.edit')) { renderSettings(); return; }
+  ensureProDb();
+  const db = STATE.proDb;
+  db.settings = db.settings || {};
+  if (kind === 'num') {
+    const n = Number(val);
+    if (!isFinite(n) || n < 0) { toast('قيمة الإعداد غير صالحة', 'danger'); renderSettings(); return; }
+    db.settings[key] = n;
+  } else if (kind === 'bool') {
+    db.settings[key] = !!val;
+  } else {
+    db.settings[key] = String(val == null ? '' : val).trim();
+  }
+  saveProDb().then(() => {
+    toast('✅ اتحفظ الإعداد', 'success');
+    renderAll();
+  }).catch(() => { toast('❌ فشل حفظ الإعداد', 'danger'); renderSettings(); });
+}
+window.setSettingValue = setSettingValue;
+function setAnimOff(off) {
+  try { localStorage.setItem('cfp-anim-off', off ? '1' : '0'); } catch (e) {}
+  document.documentElement.classList.toggle('no-anim', !!off);
+  toast(off ? '🔇 الأنيميشن اتقفل' : '✨ الأنيميشن اتشغّل', 'success');
+}
+window.setAnimOff = setAnimOff;
+function renderSettings() {
+  const el = document.getElementById('settingsView');
+  if (!el) return;
+  ensureProDb();
+  const st = STATE.proDb.settings || {};
+  const canEdit = (typeof canDo === 'function') ? canDo('settings.edit') : false;
+  const dis = canEdit ? '' : 'disabled title="تعديل الإعدادات للمدير/المهندس فقط"';
+  const curTheme = document.documentElement.getAttribute('data-theme') || 'shadow';
+  const themeOpts = CF_THEMES.map(x => `<option value="${x[0]}" ${x[0] === curTheme ? 'selected' : ''}>${esc(x[1])}</option>`).join('');
+  const timeoutVal = (st.sessionTimeoutMin === undefined || st.sessionTimeoutMin === null) ? 15 : Number(st.sessionTimeoutMin);
+  const tOpt = (v, l) => `<option value="${v}" ${timeoutVal === v ? 'selected' : ''}>${l}</option>`;
+  const printDesigns = [['a', '🏛️ كلاسيكي رسمي'], ['b', '🎵 حديث'], ['c', '🛠️ تشغيلي'], ['d', '📊 مرجعي شامل'], ['e', '🎫 تشغيل سريع']];
+  let printCur = 'a';
+  try { printCur = localStorage.getItem('cfp-print-design') || 'a'; } catch (e) {}
+  const printOpts = printDesigns.map(x => `<option value="${x[0]}" ${x[0] === printCur ? 'selected' : ''}>${x[1]}</option>`).join('');
+  const animOff = (() => { try { return localStorage.getItem('cfp-anim-off') === '1'; } catch (e) { return false; } })();
+  const q = (typeof qcSettings === 'function') ? qcSettings() : { tol: 5, crit: 10 };
+  let healthLines = '';
+  try {
+    const h = _saveHealth || {};
+    const rows = Object.entries(h.files || {}).slice(0, 14).map(([n, f]) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:3px 0;border-bottom:1px dashed var(--border);"><span dir="ltr">${esc(n)}</span><span style="color:${f && f.ok === false ? 'var(--danger)' : 'var(--text-3)'};">${f && f.at ? esc(String(f.at).slice(0, 19).replace('T', ' ')) : '—'}</span></div>`).join('');
+    healthLines = rows ? rows : '<div style="font-size:12px;color:var(--text-3);">لسه مفيش عمليات حفظ متسجلة في الجلسة دي.</div>';
+    healthLines += `<div style="font-size:12px;margin-top:6px;color:var(--text-2);">آخر نسخة احتياطية: <strong>${esc(h.lastBackupAt || '—')}</strong> • فشل حفظ في الجلسة: <strong>${esc(h.failures || 0)}</strong></div>`;
+  } catch (e) {}
+  const btnDis = a => (typeof canDo === 'function' && canDo(a)) ? '' : 'disabled title="صلاحيتك الحالية لا تسمح"';
+  el.innerHTML = `
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 4px;">⚙️ الإعدادات</h3>
+      <div style="font-size:12px;color:var(--text-3);margin-bottom:12px;">👤 ${esc((currentUser() || {}).name || '—')} • ${esc(userRoleLabel((currentUser() || {}).role))} — الإعدادات بتتحفظ وتتسجل في سجل التدقيق.</div>
+      <div class="set-row">
+        <div class="set-fld"><label>🎨 ثيم البرنامج</label><select class="set-inp" onchange="applyTheme(this.value)">${themeOpts}</select></div>
+        <div class="set-fld"><label>🖨️ تصميم الطباعة</label><select class="set-inp" onchange="if(typeof setPrintDesign==='function')setPrintDesign(this.value);">${printOpts}</select></div>
+        <div class="set-fld"><label>🔒 قفل تلقائي بعد خمول (دقيقة)</label><select class="set-inp" ${dis} onchange="setSettingValue('sessionTimeoutMin',this.value,'num')">${tOpt(5, '5 دقائق')}${tOpt(15, '15 دقيقة')}${tOpt(30, '30 دقيقة')}${tOpt(60, 'ساعة')}${tOpt(0, 'بدون قفل تلقائي')}</select></div>
+      </div>
+      <label class="set-switch"><input type="checkbox" ${animOff ? '' : 'checked'} onchange="setAnimOff(!this.checked)"> ✨ الأنيميشن والحركات</label>
+      <div class="set-note">زرار «🎨 الثيم» فوق بيلف على كل الثيمات بالترتيب، والقايمة دي بتختار أي ثيم مباشرة.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+        <button class="btn ghost sm" onclick="lockDevice()">🔒 قفل الجهاز دلوقتي</button>
+        <button class="btn ghost sm" onclick="openSwitchUser()">👤 تبديل المستخدم</button>
+        <button class="btn ghost sm" onclick="openUserManager()" ${btnDis('admin.users')}>👥 إدارة المستخدمين والصلاحيات</button>
+        <button class="btn ghost sm" onclick="loginBiometric()">👆 دخول بالبصمة</button>
+        <button class="btn ghost sm" onclick="registerBiometric()">🔐 تسجيل بصمة للمستخدم الحالي</button>
+      </div>
+    </div>
+
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 8px;">🤖 الأتمتة والمزامنة السحابية</h3>
+      <label class="set-switch"><input type="checkbox" ${dis} ${st.autoSyncEnabled === false ? '' : 'checked'} onchange="setSettingValue('autoSyncEnabled',this.checked,'bool')"> ☁️ مزامنة تلقائية مع كل حفظ (Google Drive)</label>
+      <label class="set-switch"><input type="checkbox" ${dis} ${st.autoBackupEnabled === false ? '' : 'checked'} onchange="setSettingValue('autoBackupEnabled',this.checked,'bool')"> 💾 نسخ احتياطي تلقائي كل 12 ساعة</label>
+      <div style="font-size:12.5px;color:var(--text-2);margin:8px 0;">حالة السحابة: <strong>[data-cloud-status-inline] ${esc(typeof cloudStatusText === 'function' ? cloudStatusText() : '—')}</strong></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <button class="btn primary sm" onclick="cloudSyncNow()">☁️ مزامنة الآن</button>
+        <button class="btn ghost sm" onclick="cloudBackupNow()">⬆️ رفع للسحابة</button>
+        <button class="btn ghost sm" onclick="cloudRestoreNow()">⬇️ معاينة واسترجاع</button>
+        <button class="btn ghost sm" onclick="cloudSignIn()">🔑 دخول جوجل</button>
+        <button class="btn ghost sm" onclick="createBackup()">💾 نسخة احتياطية محلية</button>
+        <button class="btn ghost sm" onclick="downloadBackupJSON()">⬇️ تنزيل JSON</button>
+      </div>
+      <div class="set-note">لو ظهر تعارض مزامنة، البرنامج بيوقف وبيعرض اختيار النسخة لكل ملف — مفيش حاجة بتتكتب فوقها من غير قرارك. ملف الجلسة (آخر تبويب) محلي لكل جهاز ومش بيتزامن.</div>
+    </div>
+
+    <div class="pro-card settings-card" style="margin-bottom:14px;">
+      <h3 style="margin:0 0 8px;">🧪 حدود الجودة والمخزون</h3>
+      <div class="set-row">
+        <div class="set-fld"><label>عملة العرض</label><input class="set-inp" value="${esc(st.currency || 'جنية')}" ${dis} onchange="setSettingValue('currency',this.value,'str')"></div>
+        <div class="set-fld"><label>تنبيه قرب الانتهاء (يوم)</label><input class="set-inp" type="number" min="0" step="1" value="${Number(st.expiryAlertDays) || 30}" ${dis} onchange="setSettingValue('expiryAlertDays',this.value,'num')"></div>
+        <div class="set-fld"><label>حد المخزون المنخفض %</label><input class="set-inp" type="number" min="0" step="1" value="${Number(st.lowStockPct) || 20}" ${dis} onchange="setSettingValue('lowStockPct',this.value,'num')"></div>
+        <div class="set-fld"><label>صلاحية افتراضية لاستلام من غير تاريخ (يوم)</label><input class="set-inp" type="number" min="1" step="1" value="${Number(st.defaultLotShelfDays) || 365}" ${dis} onchange="setSettingValue('defaultLotShelfDays',this.value,'num')"></div>
+        <div class="set-fld"><label>حد قبول انحراف الوزن %</label><input class="set-inp" type="number" min="0.5" step="0.5" value="${q.tol}" ${dis} onchange="setQcTolerance(this.value,'tol')"></div>
+        <div class="set-fld"><label>الحد الحرج %</label><input class="set-inp" type="number" min="0.5" step="0.5" value="${q.crit}" ${dis} onchange="setQcTolerance(this.value,'crit')"></div>
+      </div>
+      <div class="set-note">حدود القياسات لكل عائلة (pH/Brix/aw ورطوبة ونعومة) وصلاحية كل عائلة بتتعدّل من تبويب «الجودة والحساسيات» — قسم SPC تحت الرسم. تغيير أي حد بيعيد تقييم حكم التشغيلات فورًا.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+        <button class="btn ghost sm" onclick="document.querySelector('[data-tab=quality]')?.click()">✅ حدود القياسات والصلاحية</button>
+        <button class="btn ghost sm" onclick="openMaterialQueue()" ${btnDis('material.link')}>🔗 خامات مش مربوطة بالمخزون</button>
+        <button class="btn ghost sm" onclick="openIntegrityReport()" ${btnDis('integrity.view')}>🔍 فحص السلامة الشامل</button>
+      </div>
+    </div>
+
+    <div class="pro-card settings-card">
+      <h3 style="margin:0 0 8px;">🩺 صحة التخزين والحفظ</h3>
+      ${healthLines}
+    </div>`;
+}
+
 function renderAll() {
   renderStats();
   renderRecipes();
@@ -6295,6 +6460,7 @@ function renderAll() {
   if (typeof renderCleaning === 'function') renderCleaning();
   try { ensureMaterialsDatalist(); renderStockAlerts(false); } catch (_) {}
   try { if (typeof renderDashboard === 'function') renderDashboard(); } catch (_) {}
+  try { if (typeof renderSettings === 'function') renderSettings(); } catch (_) {}
   try { updateUserChip(); } catch (_) {}
   if (typeof renderPro === 'function') { try { renderPro(); } catch (_) {} }
   if (STATE.currentRecipeId) {
@@ -7734,6 +7900,7 @@ $$('.tab').forEach(t => {
     if (which === 'cleaning' && typeof renderCleaning === 'function') renderCleaning();
     if (which === 'pro' && typeof renderPro === 'function') renderPro();
     if (which === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+    if (which === 'settings' && typeof renderSettings === 'function') renderSettings();
   });
 });
 
@@ -11010,10 +11177,61 @@ function dashChartsHTML() {
     const third = hasBatches
       ? card('📉 متوسط الهالك اليومي', (avgWaste == null ? '—' : fmt(avgWaste, 1) + '%'), _cfpSvg(wasteSeries, { kind: 'line', color: 'var(--danger)', unit: '%' }), 'متوسط نسبة الهالك في التشغيلات المنفذة (آخر 14 يوم)')
       : card('🧾 أوامر الإنتاج اليومية', fmt(totalOrders, 0) + ' أمر', _cfpSvg(ordersSeries, { kind: 'bar', color: 'var(--accent)' }), 'عدد الأوامر المسجلة يوميًا (آخر 14 يوم) — نفّذ تشغيلة عشان يظهر الهالك والتكلفة الفعلية');
-    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
+    const _mNames = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const _months = [];
+    {
+      const _nowD = new Date();
+      const _allB = ((STATE.proDb && STATE.proDb.batches) || []).filter(b => b.status !== 'ملغي');
+      const _allO = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status !== 'ملغي');
+      for (let mi = 5; mi >= 0; mi--) {
+        const dd = new Date(_nowD.getFullYear(), _nowD.getMonth() - mi, 1);
+        const key = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0');
+        const bv = _allB.filter(b => String(b.productionDate || b.date || '').slice(0, 7) === key);
+        let v = bv.reduce((a, b) => a + (Number(b.producedKg) || 0), 0);
+        if (!bv.length) v = _allO.filter(o => String(o.date || '').slice(0, 7) === key).reduce((a, o) => a + (Number(o.quantity) || 0), 0);
+        _months.push({ value: v, label: _mNames[dd.getMonth()] + ' ' + dd.getFullYear(), short: _mNames[dd.getMonth()] });
+      }
+    }
+    const _monthTotal = _months.reduce((a, m) => a + m.value, 0);
+    const _ordAll = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status !== 'ملغي');
+    const _ordCan = ((STATE.orders && STATE.orders.orders) || []).filter(o => o.status === 'ملغي').length;
+    const _stG = [
+      ['منجز', _ordAll.filter(o => o.status === 'منجز').length, 'var(--success)'],
+      ['قيد التنفيذ / نشط', _ordAll.filter(o => o.status !== 'منجز').length, 'var(--primary)'],
+      ['ملغي', _ordCan, 'var(--danger)'],
+    ];
+    const _tot2 = Math.max(1, _stG.reduce((a, x) => a + x[1], 0));
+    const _C2 = 2 * Math.PI * 34;
+    let _off2 = 0;
+    const _donutParts = _stG.map(g => {
+      const len = _C2 * g[1] / _tot2;
+      const dash = len.toFixed(1) + ' ' + Math.max(0, _C2 - len).toFixed(1);
+      const off = _off2; _off2 += len;
+      return `<circle r="34" cx="50" cy="50" fill="none" stroke="${g[2]}" stroke-width="13" stroke-dasharray="${dash}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 50 50)"/>`;
+    }).join('');
+    const _donut = `<svg viewBox="0 0 100 100" style="width:118px;height:118px;display:block;margin:2px auto;">${_donutParts}<text x="50" y="47" text-anchor="middle" font-size="15" font-weight="900" fill="var(--text)">${fmt(_tot2, 0)}</text><text x="50" y="62" text-anchor="middle" font-size="8" fill="var(--text-3)">أمر</text></svg><div style="font-size:11px;line-height:1.8;text-align:center;">${_stG.map(g => `<span style="color:${g[2]};font-weight:800;">●</span> ${esc(g[0])}: ${fmt(g[1], 0)}`).join(' &nbsp; ')}</div>`;
+    const _vB = ((STATE.proDb && STATE.proDb.batches) || []).filter(b => b.status !== 'ملغي');
+    const _qcC = { pass: 0, warning: 0, critical: 0, legacy: 0 };
+    _vB.forEach(b => {
+      const q = (typeof batchQc === 'function') ? batchQc(b) : null;
+      if (!q) return;
+      if (q.measurementStatus === 'legacy') _qcC.legacy++;
+      else if (q.status === 'critical') _qcC.critical++;
+      else if (q.status === 'warning') _qcC.warning++;
+      else _qcC.pass++;
+    });
+    const _qcMax = Math.max(1, _qcC.pass, _qcC.warning, _qcC.critical, _qcC.legacy);
+    const _qcBar = (lbl, n, color) => `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px;margin:4px 0;"><span style="min-width:78px;color:var(--text-2);">${lbl}</span><div style="flex:1;height:9px;background:var(--bg-3);border-radius:99px;overflow:hidden;"><div style="height:100%;width:${Math.round(n / _qcMax * 100)}%;background:${color};border-radius:99px;"></div></div><strong style="min-width:26px;">${fmt(n, 0)}</strong></div>`;
+    const _qcHtml = _qcBar('✅ سليم', _qcC.pass, 'var(--success)') + _qcBar('⚠️ تنبيه', _qcC.warning, 'var(--warning)') + _qcBar('🚨 حرج', _qcC.critical, 'var(--danger)') + _qcBar('📜 قديم', _qcC.legacy, 'var(--text-3)');
+    return `<div class="dash-chart-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
       ${card(hasBatches ? '🏭 الإنتاج الفعلي (آخر 14 يوم)' : '📝 كميات الأوامر (آخر 14 يوم)', fmt(totalProd, 0) + ' كجم', _cfpSvg(prodSeries, { kind: 'bar', color: 'var(--primary)', unit: 'كجم' }), hasBatches ? 'إجمالي الإنتاج الفعلي المسجّل من التشغيلات يوميًا' : 'كميات أوامر الإنتاج المسجلة — نفّذ تشغيلة عشان تتحول لإنتاج فعلي')}
       ${card(hasBatches ? '💰 التكلفة الفعلية (آخر 14 يوم)' : '💰 التكلفة التقديرية (آخر 14 يوم)', formatMoney(totalCost), _cfpSvg(costSeries, { kind: 'line', color: 'var(--success)' }), hasBatches ? 'التكلفة الفعلية للتشغيلات المنفذة' : 'تكلفة نظرية محسوبة من الريسيبيهات والأسعار')}
       ${third}
+    </div>
+    <div class="dash-chart-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
+      ${card('🏭 الإنتاج الشهري (آخر 6 شهور)', fmt(_monthTotal, 0) + ' كجم', _cfpSvg(_months, { kind: 'bar', color: 'var(--accent)', unit: 'كجم' }), hasBatches ? 'إجمالي الإنتاج الفعلي الشهري من التشغيلات' : 'كميات الأوامر الشهرية — نفّذ تشغيلات عشان تتحول لإنتاج فعلي')}
+      ${card('🍩 حالات الأوامر', fmt(_tot2, 0) + ' أمر', _donut, 'توزيع كل الأوامر حسب الحالة')}
+      ${card('🧪 حكم الجودة للتشغيلات', fmt(_vB.length, 0) + ' تشغيلة', _qcHtml, 'الحكم الحالي بيتحسب من القياسات والحدود — بيتحدّث تلقائيًا مع أي تغيير')}
     </div>`;
   } catch (e) { return ''; }
 }
@@ -15640,6 +15858,11 @@ async function cloudBuildSyncPlan(onlyNames) {
   const names = (onlyNames && onlyNames.length) ? CLOUD_FILES.filter(n => onlyNames.includes(n)) : CLOUD_FILES.slice();
   const plan = [];
   for (const name of names) {
+    if (name === 'session.json') {
+      // الجلسة (آخر تبويب/آخر تركيبة) حالة خاصة بكل جهاز — بتتغير مع كل تبديل تبويب، فلو دخلت المزامنة هتتعارض دايمًا. بتفضل محلية.
+      plan.push({ name: name, action: 'local-only', localPresent: _readLocal(name) !== undefined, remoteExists: false, localHash: null, remoteHash: null, baseHash: null, localAt: '', remoteAt: '', remoteBy: '', localCount: 'جلسة الجهاز', remoteCount: '—', remoteData: undefined });
+      continue;
+    }
     const local = _readLocal(name);
     const localPresent = local !== undefined;
     const localHash = localPresent ? await _cloudHash(local) : null;
@@ -15700,7 +15923,7 @@ async function cloudApplySyncPlan(plan, choices, opts) {
     if (action === 'conflict') action = choices[p.name] === 'remote' ? 'pull' : (choices[p.name] === 'local' ? 'push' : 'skip');
     if (opts.pullOnly && action === 'push') action = 'skip';
     if (opts.restoreMode && action === 'push') action = 'skip';
-    if (action === 'skip' || action === 'none') { if (action === 'skip') skipped.push(p.name); continue; }
+    if (action === 'skip' || action === 'none' || action === 'local-only') { if (action === 'skip') skipped.push(p.name); continue; }
     if (action === 'same') {
       if (p.localHash) {
         st.files[p.name] = { baseHash: p.localHash, localAt: p.localAt || '', remoteHash: p.remoteHash || p.localHash };
@@ -15762,7 +15985,11 @@ function showCloudConflictModal(plan) {
       <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="local" style="width:auto;"> الاحتفاظ بنسخة الجهاز ورفعها (السحابة الحالية هتستبدل)</label>
       <label style="display:flex;gap:7px;align-items:center;font-size:13px;font-weight:700;padding:3px 0;cursor:pointer;"><input type="radio" name="cf_${esc(p.name)}" value="remote" style="width:auto;"> أخذ نسخة السحابة واستبدال الجهاز بيها</label>
     </div>`).join('');
-  const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">⚠️ الملفات دي اتغيرت على الجهازين من آخر مزامنة — <strong>مفيش حاجة اتكتبت فوقها</strong>. اختر لكل ملف النسخة اللي تكمل بيها، وبعدين احفظ. (قبل أي سحب بيتحفظ لقطة محلية من بيانات الجهاز الحالي.)</div>${rows}${autoLines ? '<div style="margin-top:6px;"><div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">ملفات من غير تعارض (هتتنفذ لوحدها):</div>' + autoLines + '</div>' : ''}`;
+  const body = `<div style="font-size:13px;line-height:1.9;margin-bottom:10px;">⚠️ الملفات دي اتغيرت على الجهازين من آخر مزامنة — <strong>مفيش حاجة اتكتبت فوقها</strong>. اختر لكل ملف النسخة اللي تكمل بيها، وبعدين احفظ. (قبل أي سحب بيتحفظ لقطة محلية من بيانات الجهاز الحالي.)${conflicts.length >= 3 ? '<br>💡 دي غالبًا أول مزامنة بعد التحديث: لو الجهاز اللي فتحته دلوقتي هو اللي فيه أحدث شغل، اختر «نسخة الجهاز للكل» — ولو السحابة أحدث، اختر «نسخة السحابة للكل».' : ''}</div>
+  ${conflicts.length > 1 ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+    <button type="button" class="btn accent sm" onclick="cfPickAll('local')">📱 الكل: نسخة الجهاز</button>
+    <button type="button" class="btn ghost sm" onclick="cfPickAll('remote')">☁️ الكل: نسخة السحابة</button>
+  </div>` : ''}${rows}${autoLines ? '<div style="margin-top:6px;"><div style="font-weight:800;font-size:12.5px;margin-bottom:2px;">ملفات من غير تعارض (هتتنفذ لوحدها):</div>' + autoLines + '</div>' : ''}`;
   openModal('☁️ تعارض مزامنة — اختر لكل ملف', body, async () => {
     const choices = {};
     const missing = [];
@@ -15780,10 +16007,15 @@ function showCloudConflictModal(plan) {
   });
 }
 window.showCloudConflictModal = showCloudConflictModal;
+function cfPickAll(v) {
+  document.querySelectorAll('#modalBody input[type=radio][name^="cf_"]').forEach(r => { r.checked = (r.value === v); });
+}
+window.cfPickAll = cfPickAll;
 window.cloudBuildSyncPlan = cloudBuildSyncPlan;
 window.cloudApplySyncPlan = cloudApplySyncPlan;
 function cloudSchedulePush(name) {
   if (!cloudClientId()) return; // not configured
+  try { if (STATE.proDb && STATE.proDb.settings && STATE.proDb.settings.autoSyncEnabled === false) return; } catch (e) {}
   if (name) _cloudPending.add(name);
   clearTimeout(_cloudPushTimer);
   _cloudPushTimer = setTimeout(() => { cloudPushPending().catch(e => console.warn('cloud push', e)); }, 2500);
@@ -15955,7 +16187,7 @@ if (typeof window !== 'undefined') {
 <script>
 // ===== MODULE 99_update_tool.js — أداة تحديث النسخة ومسح الكاش =====
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-31e';
+  const APP_BUILD = '2026-12-31f';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -15972,7 +16204,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31e — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31f — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 

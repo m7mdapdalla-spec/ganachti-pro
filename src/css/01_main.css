@@ -2275,3 +2275,21 @@ header .stat-pill{display:none!important}
 #printOverlay.po-e .wk .qty{border-color:#7F1D2D!important;border-radius:6px!important;background:#FFF4EC!important}
 #printOverlay.po-e .wk .total1{border:2px dashed #7F1D2D!important;background:#FFF4EC!important;border-radius:6px!important}
 @media print{#printOverlay.po-e .eng-sheet,#printOverlay.po-e .wk.sheet{max-width:198mm!important;width:198mm!important}#printOverlay.po-d .eng-sheet{font-size:12px!important}#printOverlay.po-d .eng-sheet table.ps-tbl{table-layout:fixed!important}#printOverlay,#printOverlay *{letter-spacing:0!important;word-spacing:0!important;}}
+
+/* ===== إعدادات + أنيميشن + خرائط (2026) ===== */
+.no-anim *, .no-anim *::before, .no-anim *::after { animation: none !important; transition: none !important; }
+@keyframes barGrow { from { transform: scaleY(.15); opacity: .3; } to { transform: scaleY(1); opacity: 1; } }
+.dash-chart-grid svg rect { transform-box: fill-box; transform-origin: bottom; animation: barGrow .75s cubic-bezier(.34,1.56,.64,1) backwards; }
+.settings-card { animation: panelIn .5s cubic-bezier(.34,1.56,.64,1) backwards; }
+.settings-card:nth-child(2) { animation-delay: .06s; }
+.settings-card:nth-child(3) { animation-delay: .12s; }
+.settings-card:nth-child(4) { animation-delay: .18s; }
+.settings-card:nth-child(5) { animation-delay: .24s; }
+.settings-card:nth-child(6) { animation-delay: .3s; }
+.set-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.set-fld { flex: 1 1 180px; min-width: 150px; }
+.set-fld label { display: block; font-size: 12px; font-weight: 700; color: var(--text-2); margin-bottom: 4px; }
+.set-inp { width: 100%; padding: 9px; background: var(--bg-1); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+.set-note { font-size: 11.5px; color: var(--text-3); margin-top: 6px; line-height: 1.8; }
+.set-switch { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 700; padding: 6px 0; cursor: pointer; }
+.set-switch input { width: auto !important; }
