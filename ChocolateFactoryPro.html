@@ -3444,6 +3444,7 @@ const MATERIAL_ALIASES = {
   'لبن فونتيره': 'لبن فونترا',
   // كاكاو
   'كاكاو اسباني': 'كاكاو اسباني',
+  'كاكاو اسباني غامق': 'كاكاو اسباني غامق',
   'كاكاو هولندي': 'كاكاو هولندي',
   'كاكاو فاتح هولندي': 'كاكاو فاتح هولندي',
   'كاكاو هولندي فاتح': 'كاكاو فاتح هولندي',
@@ -16380,7 +16381,7 @@ if (typeof window !== 'undefined') {
 <script>
 // ===== MODULE 99_update_tool.js — أداة تحديث النسخة ومسح الكاش =====
   /* ===== أداة التحديث: تضيف زر نسخة وتمسح الكاش القديم تلقائيًا ===== */
-  const APP_BUILD = '2026-12-31h';
+  const APP_BUILD = '2026-12-31i';
   window.forceProgramUpdate = function (silent) {
     try { localStorage.setItem('GANACHTI_BUILD', APP_BUILD); } catch (e) {}
     // تنظيف الكاش والـ SW بدون انتظار قبل إعادة التحميل
@@ -16397,7 +16398,7 @@ if (typeof window !== 'undefined') {
     let old = '';
     try { old = localStorage.getItem('GANACHTI_BUILD') || ''; } catch (e) {}
     const b = document.getElementById('btnVersion');
-    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31h — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
+    if (b) { b.textContent = 'v23'; b.title = 'النسخة 2026-12-31i — طباعة A4 واحدة + تصنيف المكونات + الكونش الفعلي'; }
     if (old !== APP_BUILD) setTimeout(() => window.forceProgramUpdate(true), 900);
   })();
 
