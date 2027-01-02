@@ -261,7 +261,7 @@ function computeInventoryStatus(excludeOrderId) {
 
   // مجموع استهلاك جميع الأوامر بعد تاريخ الجرد
   const orders = (STATE.orders.orders || [])
-    .filter(o => (o.date || '') >= snapshotDate && o.status !== 'ملغي' && (!excludeOrderId || o.id !== excludeOrderId));
+    .filter(o => (o.date || '') >= snapshotDate && o.status !== 'ملغي' && !o._inOpeningSnapshot && (!excludeOrderId || o.id !== excludeOrderId)); // أوامر منعكسة في رصيد جرد الافتتاح (اتعملت قبله) ما بتتخصمش تاني
 
   orders.forEach(o => {
     const cons = (typeof getBatchConsumptionForOrder === 'function' ? getBatchConsumptionForOrder(o) : null) || calcOrderConsumption(o);
